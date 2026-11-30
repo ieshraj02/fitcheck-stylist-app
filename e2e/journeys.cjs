@@ -19,10 +19,10 @@ const log = (...a) => console.log(...a);
   });
   await p1.goto(B + '#/wardrobe/add'); await p1.waitForTimeout(300);
   await p1.locator('input[type=file][multiple]').setInputFiles({ name: 'IMG_0412.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-  await p1.waitForSelector('#nm', { timeout: 15000 });
-  log('recognised name:', await p1.inputValue('#nm'), '| type:', await p1.inputValue('#ty'));
+  await p1.waitForSelector('.draft', { timeout: 15000 });
+  log('recognised:', await p1.locator('.draft-name').innerText(), '|', await p1.locator('.draft-main .small.muted').first().innerText());
   await p1.screenshot({ path: (process.env.SHOTS || '/tmp') + '/upload-review.png', fullPage: true });
-  await p1.getByRole('button', { name: 'Add to wardrobe' }).click(); await p1.waitForTimeout(400);
+  await p1.getByRole('button', { name: /to wardrobe/ }).click(); await p1.waitForTimeout(1200);
   log('wardrobe count after upload:', await p1.locator('.wgrid .tile').count());
   // load sample too
   await p1.goto(B); await p1.waitForTimeout(300);
@@ -48,10 +48,10 @@ const log = (...a) => console.log(...a);
   log('device B wardrobe count:', await p2.locator('.wgrid .tile').count(), '| images loaded:', await p2.locator('.wgrid .tile img').count());
   // Edit on B → appears on A
   await p2.goto(B + '#/item/sample-chinos-stone'); await p2.waitForTimeout(500);
-  await p2.fill('#nm', 'Stone chinos (tailored)'); await p2.getByRole('button', { name: 'Save changes' }).click(); await p2.waitForTimeout(3000);
+  await p2.fill('[id^=nm-]', 'Stone chinos (tailored)'); await p2.getByRole('button', { name: 'Save changes' }).click(); await p2.waitForTimeout(3000);
   await p1.evaluate(() => window.dispatchEvent(new Event('online'))); await p1.waitForTimeout(2500);
   await p1.goto(B + '#/item/sample-chinos-stone'); await p1.waitForTimeout(500);
-  log('device A sees B edit:', await p1.inputValue('#nm'));
+  log('device A sees B edit:', await p1.inputValue('[id^=nm-]'));
 
   // ---------- 3. Gemini: fallback when not configured, then configure (mock) with consent
   await p1.goto(B + '#/guide'); await p1.waitForTimeout(300);
@@ -102,8 +102,8 @@ const log = (...a) => console.log(...a);
   log('offline outfits generated:', await p2.locator('.outfit').count());
   await p2.goto(B + '#/wardrobe/add'); await p2.waitForTimeout(300);
   await p2.locator('input[type=file][multiple]').setInputFiles({ name: 'navy_knit.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-  await p2.waitForSelector('#nm', { timeout: 15000 });
-  await p2.getByRole('button', { name: 'Add to wardrobe' }).click(); await p2.waitForTimeout(400);
+  await p2.waitForSelector('.draft', { timeout: 15000 });
+  await p2.getByRole('button', { name: /to wardrobe/ }).click(); await p2.waitForTimeout(1200);
   log('offline add → items:', await p2.locator('.wgrid .tile').count());
   await p2.screenshot({ path: (process.env.SHOTS || '/tmp') + '/offline-style.png' });
   await c2.setOffline(false);

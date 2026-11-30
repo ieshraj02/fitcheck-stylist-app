@@ -20,9 +20,12 @@ export interface Recognition {
   confidence: { category: number; pattern: number; material: number; fit: number };
   segmentationConfidence: number;
   mask: Uint8Array;
+  features: number[];
+  /** Ranked possibilities for one-tap correction (first = current guess). */
+  alternatives: { category: Category; subtype: string }[];
 }
 
-export function guessCategory(s: ShapeFeatures): { category: Category; confidence: number } {
+export function guessCategory(s: ShapeFeatures): { category: Category; confidence: number; ranked: [Category, number][] } {
   const votes: Partial<Record<Category, number>> = {};
   const vote = (c: Category, w: number) => { votes[c] = (votes[c] ?? 0) + w; };
   if (s.legGap) vote('bottom', 2.2);
@@ -38,14 +41,17 @@ export function guessCategory(s: ShapeFeatures): { category: Category; confidenc
   if (s.coverage < 0.12) { vote('accessory', 0.9); vote('bag', 0.5); }
   if (s.fill > 0.85 && s.aspect > 0.7 && s.aspect < 1.4 && s.shoulderDrop < 0.05) vote('bag', 1.1);
   const ranked = Object.entries(votes).sort((a, b) => b[1] - a[1]) as [Category, number][];
-  if (!ranked.length) return { category: 'top', confidence: 0.3 };
+  if (!ranked.length) return { category: 'top', confidence: 0.3, ranked: [['top', 0.3]] };
   const [best, bv] = ranked[0];
   const second = ranked[1]?.[1] ?? 0;
-  return { category: best, confidence: Math.min(0.85, 0.35 + (bv - second) * 0.25) };
+  return { category: best, confidence: Math.min(0.85, 0.35 + (bv - second) * 0.25), ranked };
 }
 
 export function guessPattern(t: TextureFeatures, colors: ColorSwatch[]): { pattern: Pattern; confidence: number } {
   const multi = colors.filter((c) => c.share > 0.12).length;
+  // Regular alternation along one axis = stripes, along both = checks
+  if (t.vBands >= 6 && t.hBands >= 6) return { pattern: 'checked', confidence: 0.7 };
+  if (t.vBands >= 6 || t.hBands >= 6) return { pattern: 'striped', confidence: 0.75 };
   if (t.edgeDensity < 0.035 && t.colorSpread < 0.06) return { pattern: 'solid', confidence: 0.8 };
   if (t.edgeDensity > 0.07 && multi >= 2) {
     if (t.gridiness > 0.55) return { pattern: 'checked', confidence: 0.55 };
@@ -137,20 +143,26 @@ function seasonsFor(sub: Subtype, material: string, primary: string): Season[] {
 /** Run the full local recognition pipeline on decoded pixels. */
 export function recognize(p: Pixels, fileName = ''): Recognition {
   const seg = segment(p);
-  const shape = shapeFeatures(seg.mask, p.width, p.height);
-  const colors = dominantColors(p, seg.mask, 5);
+  return classify(p, seg.mask, fileName, seg.confidence);
+}
+
+/** Recognise from pixels + an existing (possibly hand-edited) garment mask. */
+export function classify(p: Pixels, mask: Uint8Array, fileName = '', segmentationConfidence = 1): Recognition {
+  const shape = shapeFeatures(mask, p.width, p.height);
+  const colors = dominantColors(p, mask, 5);
   const primary = colors[0]?.hex ?? '#8E8E8E';
-  const tex = textureFeatures(p, seg.mask);
+  const tex = textureFeatures(p, mask);
 
   const hinted = fileName ? matchSubtypeFromText(fileName) : undefined;
-  const cat = hinted ? { category: hinted.category, confidence: 0.9 } : guessCategory(shape);
+  const guessed = guessCategory(shape);
+  const cat = hinted ? { category: hinted.category, confidence: 0.9 } : guessed;
   const sub = hinted ?? pickSubtype(cat.category, primary, tex, shape);
   const pat = guessPattern(tex, colors);
   const mat = guessMaterial(sub, tex, primary);
   const fit = guessFit(cat.category, shape);
 
   return {
-    name: `${colorName(primary)} ${sub.label.toLowerCase()}`.replace(/^\w/, (c) => c.toUpperCase()),
+    name: describe(primary, colors, pat.pattern, sub),
     category: cat.category,
     subtype: sub.key,
     colors,
@@ -160,9 +172,44 @@ export function recognize(p: Pixels, fileName = ''): Recognition {
     fit: fit.fit,
     seasons: seasonsFor(sub, mat.material, primary),
     confidence: { category: cat.confidence, pattern: pat.confidence, material: mat.confidence, fit: fit.confidence },
-    segmentationConfidence: seg.confidence,
-    mask: seg.mask,
+    segmentationConfidence,
+    mask,
+    features: featureVector(shape, tex),
+    alternatives: alternativesFor(sub, guessed.ranked, primary, tex, shape),
   };
+}
+
+/** Common sibling types people confuse, for one-tap correction chips. */
+const SIBLINGS: Record<string, string[]> = {
+  tshirt: ['sweatshirt', 'knit', 'polo'], 'oxford-shirt': ['linen-shirt', 'overshirt', 'dress-shirt'], knit: ['sweatshirt', 'cardigan', 'turtleneck'],
+  sweatshirt: ['hoodie', 'knit', 'tshirt'], hoodie: ['sweatshirt', 'knit'], jeans: ['chinos', 'trousers', 'cargo'], chinos: ['trousers', 'jeans', 'cargo'],
+  trousers: ['chinos', 'jeans', 'joggers'], shorts: ['sport-shorts', 'skirt'], overcoat: ['trench', 'blazer', 'puffer'], bomber: ['denim-jacket', 'leather-jacket', 'field-jacket'],
+  sneakers: ['chunky-sneakers', 'running-shoes', 'loafers'], loafers: ['derbies', 'sneakers', 'chelsea-boots'], 'chelsea-boots': ['boots', 'loafers', 'derbies'],
+  dress: ['jumpsuit', 'skirt'], tote: ['crossbody', 'backpack', 'handbag'],
+};
+
+function alternativesFor(sub: Subtype, ranked: [Category, number][], primary: string, tex: TextureFeatures, shape: ShapeFeatures) {
+  const out: { category: Category; subtype: string }[] = [{ category: sub.category, subtype: sub.key }];
+  const add = (k: string) => { const st = subtypeOf(k, sub.category); if (st.key === k && !out.some((o) => o.subtype === k)) out.push({ category: st.category, subtype: k }); };
+  (SIBLINGS[sub.key] ?? []).forEach(add);
+  for (const [c] of ranked) if (c !== sub.category) { const st = pickSubtype(c, primary, tex, shape); if (!out.some((o) => o.subtype === st.key)) out.push({ category: c, subtype: st.key }); }
+  return out.slice(0, 5);
+}
+
+/** "Navy striped t-shirt", "Grey checked overshirt", "Camel overcoat". */
+function describe(primary: string, colors: ColorSwatch[], pattern: Pattern, sub: Subtype): string {
+  const patternWord = pattern === 'striped' ? 'striped ' : pattern === 'checked' ? 'checked ' : pattern === 'printed' ? 'printed ' : '';
+  // For stripes/checks name the contrasting colour too ("Navy & white striped")
+  const second = patternWord && colors[1] && colors[1].share >= 0.2 && colorName(colors[1].hex) !== colorName(primary) ? ` & ${colorName(colors[1].hex).toLowerCase()}` : '';
+  return `${colorName(primary)}${second} ${patternWord}${sub.label.toLowerCase()}`.replace(/^\w/, (c) => c.toUpperCase());
+}
+
+/** Compact descriptor of a garment's silhouette and surface (used for personal learning). */
+export function featureVector(s: ShapeFeatures, t: TextureFeatures): number[] {
+  return [
+    Math.min(3, s.aspect) / 3, s.fill, s.topWidth, s.midWidth, s.bottomWidth, s.legGap ? 1 : 0,
+    Math.max(-1, Math.min(1, s.shoulderDrop)), Math.min(1, t.edgeDensity / 0.15), Math.min(1, t.colorSpread / 0.15),
+  ].map((v) => Math.round(v * 1000) / 1000);
 }
 
 /** Style tags: the subtype's natural aesthetics, refined by colour and pattern. */

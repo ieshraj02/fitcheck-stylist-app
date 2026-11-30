@@ -2,7 +2,8 @@
 // invents pieces — every slot is filled from owned items or left empty.
 
 import type { ClothingItem, Direction, GeneratedOutfit, GenerateRequest, Outfit, Season, Slot, StyleProfile, WearEvent } from '../types';
-import { combineMoods, featurize, seasonFromDate, type Feat } from './features';
+import { combineMoods, featurize, seasonFromDate, weatherFromSeason, type Feat } from './features';
+import { colorFamily } from '../color';
 import { evaluate, objective, type EvalContext, type Pieces } from './evaluate';
 
 export interface Wardrobe {
@@ -41,6 +42,11 @@ export function outfitKey(o: Outfit): string {
   return SLOTS.map((s) => o.items[s] ?? '').join('|');
 }
 
+/** Identity of the look itself, ignoring optional layers (a new watch isn't a new outfit). */
+export function coreKey(o: Outfit): string {
+  return (['top', 'bottom', 'onepiece', 'shoes'] as Slot[]).map((s) => o.items[s] ?? '').join('|');
+}
+
 export function piecesOf(o: Outfit, w: Wardrobe): Pieces {
   const p: Pieces = {};
   for (const s of SLOTS) { const id = o.items[s]; if (id && w.byId.has(id)) p[s] = w.byId.get(id); }
@@ -62,11 +68,20 @@ export interface GenContext {
 }
 
 function evalCtx(req: GenerateRequest, ctx: GenContext): EvalContext {
+  const season = req.season ?? seasonFromDate();
+  const ws = req.steer?.warmthShift ?? 0;
+  // No forecast → assume typical weather for the season (so no shorts in autumn)
+  let weather = req.weather ?? weatherFromSeason(season);
+  if (ws) {
+    const base = weather;
+    weather = { ...base, tempC: base.tempC + ws, feelsLikeC: base.feelsLikeC !== undefined ? base.feelsLikeC + ws : undefined };
+  }
   return {
     occasion: req.occasion,
     moods: req.moods,
-    weather: req.weather,
-    season: req.season ?? seasonFromDate(),
+    weather,
+    formalityShift: req.steer?.formalityShift,
+    season,
     profile: ctx.profile,
     versatility: ctx.versatility,
   };
@@ -97,7 +112,9 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   const ec = evalCtx(req, ctx);
   const rand = rng((req.seed ?? 1) * 7919 + dir.length * 104729);
   const moodBold = combineMoods(req.moods).boldness;
-  const exclude = new Set(req.excludeIds ?? []);
+  const exclude = new Set([...(req.excludeIds ?? []), ...(req.steer?.avoidIds ?? [])]);
+  const avoidFam = new Set(req.steer?.avoidFamilies ?? []);
+  const penalize = req.steer?.penalize ?? {};
   const anchors = (req.anchorIds ?? []).map((id) => w.byId.get(id)).filter(Boolean) as Feat[];
   const anchorBySlot = new Map(anchors.map((a) => [a.slot, a]));
   const jitter = dir === 'safe' ? 0.02 : dir === 'elevated' ? 0.035 : 0.06;
@@ -106,6 +123,11 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
     const a = anchorBySlot.get(slot);
     if (a) return [a];
     let xs = w.bySlot[slot].filter((f) => !exclude.has(f.id));
+    if (avoidFam.size) {
+      const kept = xs.filter((f) => !avoidFam.has(colorFamily(f.primary)));
+      // Never strand a required slot: only drop the colour if alternatives exist
+      if (kept.length || slot === 'outerwear' || slot === 'accessory' || slot === 'bag') xs = kept;
+    }
     if (req.occasion === 'gym' && (slot === 'top' || slot === 'bottom' || slot === 'shoes')) {
       const sporty = xs.filter((f) => f.sporty || f.styles.includes('sporty'));
       if (sporty.length) xs = sporty;
@@ -115,7 +137,8 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
 
   const score = (p: Pieces) => {
     const e = evaluate(p, ec);
-    let v = objective(e, dir, moodBold) + (rand() - 0.5) * jitter;
+    let v = objective(e, dir, moodBold + (req.steer?.boldness ?? 0) * 0.5) + (rand() - 0.5) * jitter;
+    for (const f of Object.values(p)) if (f && penalize[f.id]) v -= penalize[f.id];
     if (req.rediscover) {
       const fs = Object.values(p) as Feat[];
       v += fs.reduce((s, f) => s + Math.min(1, f.daysSinceWorn / 60) * 0.05 - Math.min(10, f.wears) * 0.004, 0);
@@ -164,7 +187,7 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   return cands;
 }
 
-function finalize(p: Pieces, dir: Direction, req: GenerateRequest, ctx: GenContext): GeneratedOutfit {
+export function finalize(p: Pieces, dir: Direction, req: GenerateRequest, ctx: GenContext): GeneratedOutfit {
   const e = evaluate(p, evalCtx(req, ctx));
   const o = toOutfit(p);
   return { ...o, direction: dir, score: e.score, reasons: e.reasons, key: outfitKey(o) };

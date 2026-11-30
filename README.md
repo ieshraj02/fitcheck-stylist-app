@@ -13,11 +13,31 @@ Requires Node ≥ 22.5. The server uses the built-in `node:sqlite` driver, so th
 
 ---
 
+## Highlights
+
+**"What should I wear today?"** Pick a mood (Relaxed, Attractive, Sophisticated, Professional, Approachable, Mysterious, Masculine, Fashion-forward or *Surprise me*) and FITMIND shows one complete look from your wardrobe.
+- Don't like it? Tap **Show me another**, or swipe, and it keeps coming up with new looks for as long as you like. It never repeats a look and rotates the main pieces so each one feels different.
+- **Tell it why:** *Too formal · Too casual · Too warm · Too cold · Too much · Too boring · Not this colour · Not this piece*. The next look honours all of it and says what changed ("Built without the piece you skipped"). Your requests show as removable chips.
+- **Wear this** logs the outfit, adds it to today's calendar, and teaches your style profile.
+- It never serves a look the stylist would warn about (shorts in autumn, suede in the rain) while better options exist. When every good combination has been shown, it says so plainly instead of padding with weak suggestions.
+
+**Photo studio: from phone snapshot to catalogue image.** Take photos in the in-app camera (framing guide, many shots in a row) or pick several from the gallery. Each photo is then:
+- **Colour-corrected:** a warm-lamp cast on a white wall is neutralised. Wood floors and coloured sheets are recognised as real colour and left alone.
+- **Cut out:** shadows count as background, lighting gradients are modelled, and textured floors such as wood grain or rugs get their own colour-model method. The cleanest of several strategies is picked automatically, and the edges are refined to remove halos.
+- **Re-framed:** placed on a consistent ivory canvas, centred, with a soft shadow. Every piece looks like it belongs to the same catalogue.
+- **Touch up:** *tap to remove* a leftover patch of floor or shadow, *tap to keep* a part that was missed, brush erase/restore, undo, rotate, reset, or keep the original background. Preview shows exactly what will be saved.
+- All of this runs on the device, in a Web Worker so the app stays responsive. Existing items can be re-edited at any time from their original photo.
+
+**Identification you can correct in one tap, or by typing.**
+- Each new piece gets its top guesses as chips ("T-shirt · Sweatshirt · Knit · Polo"), with an amber "not sure" prompt when confidence is low.
+- **Type what it is:** "navy wool overcoat from COS" or "Levi's light wash jeans" sets type, category, colours, material, pattern, fit and brand, and shows what it understood before applying. It covers about 160 everyday garment phrases and 70 brands, with suggestions as you type.
+- **It learns from you.** Every piece you confirm stores a silhouette and texture fingerprint. New photos are matched against *your own* labelled clothes first ("Matched to your Navy polo shirt"), so corrections stick.
+
 ## What's in it
 
 | Area | Highlights |
 |---|---|
-| **Digital wardrobe** | Camera and gallery upload (multi-select). Background removal into clean product-style images. Recognition of category, type, colours, pattern, material, fit, style and season, each with a confidence level and a "please check" prompt when confidence is low. Every field is editable. Search, filters (colour family, season, style, favourites), five sort orders, statistics. |
+| **Digital wardrobe** | In-app multi-shot camera and gallery batch upload, followed by a review queue (*Save all*). The photo studio described above. Recognition of category, type, colours, pattern (including wide stripes and checks), material, fit, style and season, each with a confidence level. Every field is editable. Search, filters (colour family, season, style, favourites), five sort orders, statistics. |
 | **Outfit generator** | **Safe / Elevated / Experimental** looks for 10 occasions × 8 "how I want to look" moods, adjusted for weather and season. The engine scores colour harmony, value contrast, pattern discipline, silhouette and fit balance, formality coherence (including a "weakest link" rule, so no T-shirt at a wedding), footwear, leather matching, warmth and rain. Each look comes with plain-language reasons. Tap any piece to swap only that piece; repeated taps cycle through the alternatives. |
 | **Colour studio** | Interactive colour wheel with complementary, analogous, monochromatic, triadic, split and neutral palettes. All palettes use HEX codes and copy on tap. Warm vs cool, light vs dark contrast, and four seasonal palettes. Per-item best matches drawn from your own wardrobe, plus colours that are difficult to pair. A **personal colour profile** built from a questionnaire and an optional selfie (analysed on-device and never stored). |
 | **Style profile** | A 7-step onboarding covering aesthetics, colours, fit, mood, inspirations, lifestyle, budget and how experimental you want to be. Every like, save, wear and dislike re-weights the profile, and weekly snapshots feed **Style Evolution**. |
@@ -35,16 +55,19 @@ client/src/
     color.ts         OKLab/OKLCh colour science, naming, harmony, palettes, seasons
     vision.ts        Background segmentation, k-means dominant colours, shape/texture features
     recognize.ts     Garment recognition from silhouette + texture + colour + filename hints
+    identify.ts      Free-text description parser, typing suggestions, personal nearest-neighbour learning
     catalog.ts       58 garment types with formality, warmth, structure and aesthetics
     engine/          features → evaluate (scoring + reasons) → generate (beam search) → insights
+                     today.ts — the endless, feedback-steered "What should I wear today?" session
     personal.ts      Colour analysis, profile learning, style challenges
     guide.ts         Local fashion-guide intent parser and answers
     sample.ts        Illustrated sample wardrobe (SVG drawn in code)
-  data/            IndexedDB store, image store (SHA-256 addressed), sync, weather
+  data/            IndexedDB store, image store (SHA-256 addressed), sync, weather,
+                   studio.ts + vision.worker.ts — photo pipeline and product rendering
   ai/              The ONLY Gemini-aware code (gate, consent, cache, fallback)
   features/        Screens        ui/  Shared components
 server/            node:http + node:sqlite — auth, sync, images, Gemini proxy, static PWA
-e2e/               Playwright journeys + a mock Gemini endpoint
+e2e/               Playwright journeys (sync/Gemini/offline, realistic photos, today) + a mock Gemini endpoint
 ```
 
 **Local-first data flow.** Every write goes to IndexedDB first, then to an outbox, and is broadcast to other open tabs. Signing in is optional. Once signed in, a background sync pushes the outbox and pulls changes by cursor whenever the app comes online, regains focus, or a minute passes.
@@ -100,8 +123,8 @@ Gemini lives under **Settings → AI & Intelligence → Gemini Integration**. Fr
 
 ## Honest limitations
 
-- **On-device recognition is heuristic.** It works from silhouette, texture and colour, so colour extraction is accurate but garment type can be wrong on busy backgrounds or unusual items. It always shows its confidence, and you can correct anything. Gemini can enhance recognition per item.
-- **Background removal** expects a fairly plain background. There is a toggle to keep the original photo.
+- **On-device recognition is heuristic.** It works from silhouette, texture and colour, so colour extraction is accurate but garment type can be wrong for unusual items. It shows its confidence, offers one-tap alternatives, accepts typed descriptions, and learns from your corrections. Gemini can enhance recognition per item.
+- **Background removal** handles plain, gradient-lit and textured (wood, rug) surfaces, and soft shadows. A light-grey garment next to a strong shadow on a white surface is genuinely ambiguous by colour alone. In that case the garment is always kept whole and the shadow is left for one tap in Touch up. Very busy backgrounds (patterned duvets, clutter) still need touch-up or the "keep original background" option.
 - **Wi-Fi-only** depends on the browser reporting the connection type. Most desktop browsers don't, so it can only block when mobile data or data-saver is reported.
 - **Weather** uses Open-Meteo (free, keyless) only after you choose a location. Manual entry works offline.
 - **Selfie colour analysis** is approximate (lighting matters). The questionnaire carries most of the weight.

@@ -134,6 +134,8 @@ export interface ClothingItem extends SyncMeta {
   source: 'manual' | 'local' | 'gemini' | 'sample';
   confidence?: Partial<Record<'category' | 'pattern' | 'material' | 'fit', number>>;
   notes?: string;
+  /** Silhouette/texture descriptor from the photo — lets recognition learn from your corrections. */
+  features?: number[];
 }
 
 export type Slot = 'top' | 'bottom' | 'onepiece' | 'outerwear' | 'shoes' | 'accessory' | 'bag';
@@ -233,7 +235,8 @@ export interface Weather {
   wind?: number;
   condition: 'clear' | 'cloudy' | 'rain' | 'snow' | 'storm' | 'fog';
   location?: string;
-  source: 'live' | 'manual' | 'cached';
+  /** 'season' = no forecast; typical weather for the season was assumed. */
+  source: 'live' | 'manual' | 'cached' | 'season';
   fetchedAt?: number;
 }
 
@@ -250,6 +253,25 @@ export interface GenerateRequest {
   seed?: number;
   /** Bias towards rarely worn items (Closet Remix). */
   rediscover?: boolean;
+  /** Steering from "not quite" feedback (What should I wear today?). */
+  steer?: Steer;
+}
+
+export interface Steer {
+  /** Shifts the occasion's formality window (−1 more casual … +1 dressier). */
+  formalityShift?: number;
+  /** Degrees added to the felt temperature (+ = dress lighter, − = warmer). */
+  warmthShift?: number;
+  /** Colour families to avoid (e.g. "navy", "red"). */
+  avoidFamilies?: string[];
+  /** Item ids never to use in this session. */
+  avoidIds?: string[];
+  /** Per-item penalty, used to rotate pieces between consecutive looks. */
+  penalize?: Record<string, number>;
+  /** Core outfit keys already shown. */
+  avoidCoreKeys?: string[];
+  /** −1 safer … +1 bolder. */
+  boldness?: number;
 }
 
 export interface ScoreBreakdown {
@@ -265,6 +287,8 @@ export interface ScoreBreakdown {
 export interface Reason {
   kind: 'color' | 'contrast' | 'proportion' | 'occasion' | 'weather' | 'texture' | 'footwear' | 'personal' | 'warning';
   text: string;
+  /** Mild warnings are observations ("a little dressy"), not problems. */
+  mild?: boolean;
 }
 
 export interface GeneratedOutfit extends Outfit {

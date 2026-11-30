@@ -135,5 +135,5 @@ export function seasonFromDate(d = new Date(), southern = false): Season {
 
 export function weatherFromSeason(season: Season): Weather {
   const t = { winter: 4, spring: 14, summer: 24, autumn: 12 }[season];
-  return { tempC: t, precipitation: 0, condition: 'cloudy', source: 'manual' };
+  return { tempC: t, precipitation: 0, condition: 'cloudy', source: 'season' };
 }

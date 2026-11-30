@@ -3,6 +3,7 @@ import { useStore } from './data/store';
 import { registerConsentHandler, type ConsentRequest } from './ai/gemini';
 import { Icon, Sheet, Toasts, routeParams, useRoute } from './ui/kit';
 import { Home } from './features/Home';
+import { Today } from './features/Today';
 import { Wardrobe } from './features/Wardrobe';
 import { AddItems, EditItem } from './features/ItemEditor';
 import { Generator, Guide } from './features/Style';
@@ -19,6 +20,7 @@ function Router({ route }: { route: string }) {
   if (item) return <EditItem id={item.id} />;
   switch (path) {
     case '/': return <Home />;
+    case '/today': return <Today />;
     case '/wardrobe': return <Wardrobe />;
     case '/wardrobe/add': return <AddItems />;
     case '/style': return <Generator />;
@@ -45,7 +47,7 @@ function Router({ route }: { route: string }) {
 }
 
 const NAV: [string, string, keyof typeof Icon, string[]][] = [
-  ['/', 'Home', 'home', ['/']],
+  ['/', 'Home', 'home', ['/', '/today']],
   ['/wardrobe', 'Wardrobe', 'wardrobe', ['/wardrobe', '/item']],
   ['/style', 'Style AI', 'spark', ['/style', '/guide', '/palette', '/tools', '/creative', '/insights', '/shopping']],
   ['/calendar', 'Calendar', 'calendar', ['/calendar', '/outfits']],
@@ -75,7 +77,7 @@ export function App() {
   const online = useStore((s) => s.online);
   const account = useStore((s) => s.account);
   const path = route.split('?')[0];
-  const active = (prefixes: string[]) => prefixes.some((p) => (p === '/' ? path === '/' : path.startsWith(p)));
+  const active = (prefixes: string[]) => prefixes.some((p) => (p === '/' ? path === '/' : path === p || path.startsWith(p + '/') || path.startsWith(p)));
   const fullscreen = path === '/profile/onboarding';
   if (!ready) return <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}><span className="brand">FITMIND</span></div>;
   return (

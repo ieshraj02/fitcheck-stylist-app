@@ -13,6 +13,8 @@ export interface EvalContext {
   profile?: StyleProfile;
   /** Item id -> versatility 0..1 (optional; filled by insights). */
   versatility?: Record<string, number>;
+  /** Extra shift of the occasion's formality window (from user feedback). */
+  formalityShift?: number;
 }
 
 export type Pieces = Partial<Record<Slot, Feat>>;
@@ -152,7 +154,8 @@ export function evaluate(p: Pieces, ctx: EvalContext): Evaluation {
 
   // ---------------- Occasion ----------------
   const spec = OCCASIONS[ctx.occasion];
-  const [lo, hi] = [spec.range[0] + mood.formalityShift * 0.5, spec.range[1] + mood.formalityShift * 0.5];
+  const fShift = mood.formalityShift * 0.5 + (ctx.formalityShift ?? 0);
+  const [lo, hi] = [spec.range[0] + fShift, spec.range[1] + fShift];
   const formality = main.length ? weightedFormality(p) : 3;
   let occasion = 1;
   if (formality < lo) occasion -= (lo - formality) * 0.35;
@@ -170,8 +173,14 @@ export function evaluate(p: Pieces, ctx: EvalContext): Evaluation {
   if (spec.prefersSporty) {
     const sportyShare = main.filter((f) => f.sporty).length / Math.max(1, main.length);
     occasion = occasion * 0.4 + sportyShare * 0.6;
-  } else if (main.some((f) => f.sporty)) {
-    occasion -= ctx.occasion === 'casual' || ctx.occasion === 'everyday' ? 0.1 : 0.25;
+  } else {
+    // Performance sportswear is for training, not for "relaxed" — unless that's genuinely their style
+    const sportyN = main.filter((f) => f.sporty).length;
+    if (sportyN) {
+      const likesSporty = (ctx.profile?.aestheticWeights?.sporty ?? 0) > 0.5;
+      const per = ctx.occasion === 'casual' || ctx.occasion === 'everyday' || ctx.occasion === 'holiday' ? 0.2 : 0.3;
+      occasion -= sportyN * per * (likesSporty ? 0.4 : 1);
+    }
   }
   if (ctx.occasion === 'wedding' && upper && upper.slot === 'onepiece' && upper.lch.L > 0.9 && upper.neutral > 0.9) {
     occasion -= 0.4;
@@ -189,14 +198,15 @@ export function evaluate(p: Pieces, ctx: EvalContext): Evaluation {
     weather = 1;
     if (warmthSum < wlo) weather -= (wlo - warmthSum) * 0.18;
     if (warmthSum > whi) weather -= (warmthSum - whi) * 0.15;
-    if (t < 17 && lower?.sub.key === 'shorts') { weather -= 0.35; reasons.push({ kind: 'warning', text: `Shorts at ${Math.round(t)}°C will feel cold.` }); }
+    const bySeason = ctx.weather.source === 'season';
+    if (t < 17 && lower?.sub.key === 'shorts') { weather -= 0.35; reasons.push({ kind: 'warning', text: bySeason ? `Shorts are a stretch for ${ctx.season}.` : `Shorts at ${Math.round(t)}°C will feel cold.` }); }
     if (t < 18 && p.shoes?.sub.key === 'sandals') weather -= 0.3;
     if (t > 22 && p.outerwear && p.outerwear.warmth >= 2) weather -= 0.3;
     if (t < 11 && !p.outerwear && !p.onepiece?.sub.key.includes('suit')) weather -= 0.25;
     const wet = ctx.weather.condition === 'rain' || ctx.weather.condition === 'storm' || ctx.weather.condition === 'snow';
     if (wet && p.shoes && !p.shoes.rainSafe) { weather -= 0.25; reasons.push({ kind: 'warning', text: `${cap(label(p.shoes))} and rain don’t mix — consider a leather or rubber-soled pair.` }); }
     if (wet && p.shoes && p.shoes.lch.L > 0.85) weather -= 0.08;
-    if (weather > 0.75) reasons.push({ kind: 'weather', text: weatherLine(t, p, ctx.weather.condition) });
+    if (weather > 0.75 && !bySeason) reasons.push({ kind: 'weather', text: weatherLine(t, p, ctx.weather.condition) });
   }
   // Season fit for every piece
   const offSeason = all.filter((f) => !f.seasons.includes(ctx.season));
@@ -255,7 +265,7 @@ export function evaluate(p: Pieces, ctx: EvalContext): Evaluation {
   if (p.shoes && footwear >= 0.85 && (p.bottom || p.onepiece)) reasons.push({ kind: 'footwear', text: `${cap(label(p.shoes))} sit at the same level of formality as the ${label((p.bottom ?? p.onepiece)!, false)}.` });
   if (occasion >= 0.85) reasons.push({ kind: 'occasion', text: `Formality ${formality.toFixed(1)}/5 lands right for ${spec.label} — ${spec.note}.` });
   else if (formality < lo) reasons.push({ kind: 'warning', text: `A touch casual for ${spec.label}; a sharper piece would lift it.` });
-  else if (formality > hi) reasons.push({ kind: 'warning', text: `A little dressy for ${spec.label}; that can be a choice, but know it is one.` });
+  else if (formality > hi) reasons.push({ kind: 'warning', mild: true, text: `A little dressy for ${spec.label}; that can be a choice, but know it is one.` });
 
   const versatility = ctx.versatility && all.length
     ? all.reduce((s, f) => s + (ctx.versatility![f.id] ?? 0.5), 0) / all.length

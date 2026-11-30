@@ -4,8 +4,9 @@ import { useGenContext, useOutfitIndex, useSeason, useWardrobe } from '../data/e
 import { generateDirections, canGenerate } from '../core/engine/generate';
 import { untriedPairings, versatilityScore } from '../core/engine/insights';
 import { challengesFor } from '../core/personal';
-import { OCCASION_LABEL, type GeneratedOutfit, type GenerateRequest, type Occasion, type Weather } from '../core/types';
-import { OutfitCard, OutfitBoard } from '../ui/Outfit';
+import { OCCASION_LABEL, type GenerateRequest, type Occasion, type Weather } from '../core/types';
+import { OutfitBoard } from '../ui/Outfit';
+import { MOOD_CARDS } from './Today';
 import { ItemImage, go, Icon, Sheet, toast } from '../ui/kit';
 import { CONDITION_LABEL, fmtTemp, getMyLocation, searchCity, setLocation } from '../data/weather';
 import { setWeather } from '../data/store';
@@ -35,13 +36,12 @@ export function Home() {
   const w = useWardrobe();
   const season = useSeason();
   const { index } = useOutfitIndex();
-  const [seed, setSeed] = useState(1);
+  const seed = 1;
   const [wxOpen, setWxOpen] = useState(false);
   const occasion: Occasion = profile.lifestyle?.[0] ?? 'everyday';
   const req: GenerateRequest = { occasion, moods: profile.desiredLook ?? [], weather, season, seed };
   const looks = useMemo(() => (canGenerate(w).ok ? generateDirections(req, ctx) : []), [w, ctx, seed, weather, occasion, season]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [override, setOverride] = useState<GeneratedOutfit | null>(null);
-  const look = override ?? looks[0];
+  const look = looks[0];
   const recent = [...items].sort((a, b) => b.createdAt - a.createdAt).slice(0, 10);
   const vs = useMemo(() => versatilityScore(w, index), [w, index]);
   const untried = useMemo(() => untriedPairings(index, wears, 1)[0], [index, wears]);
@@ -71,13 +71,26 @@ export function Home() {
         )}
       </div>
 
-      <section className="section">
-        <div className="section-head">
-          <div><div className="eyebrow">Today’s outfit</div><h2 style={{ marginTop: 4 }}>For {OCCASION_LABEL[occasion].toLowerCase()}</h2></div>
-          <button className="icon-btn" aria-label="Another suggestion" onClick={() => { setOverride(null); setSeed(seed + 1); }}>{Icon.refresh}</button>
+      <section className="hero-today">
+        <div className="eyebrow" style={{ color: '#c9bba8' }}>Your stylist</div>
+        <h2 style={{ marginTop: 6 }}>What should I wear today?</h2>
+        <p className="small" style={{ color: '#b9b1a4', margin: '6px 0 14px' }}>Pick a mood. Don’t like the look? I’ll keep coming up with more.</p>
+        <div className="chips">
+          {MOOD_CARDS.filter((m) => m.mood !== 'surprise').map((m) => (
+            <button key={m.mood} className="chip sm" onClick={() => go(`/today?mood=${m.mood}`)}>{m.title}</button>
+          ))}
         </div>
-        {look ? <OutfitCard look={look} req={req} onChange={setOverride} /> : <MissingBasics />}
-        <button className="link" style={{ marginTop: 10 }} onClick={() => go('/style')}>See Safe, Elevated and Experimental directions →</button>
+        <div className="row wrap" style={{ marginTop: 16 }}>
+          <button className="btn light" onClick={() => go('/today?mood=surprise')}>Just pick for me</button>
+          <button className="btn ghost" style={{ color: '#efe9df', borderColor: '#4a4743' }} onClick={() => go('/today')}>Choose mood & occasion</button>
+        </div>
+        {look && (
+          <button onClick={() => go('/today?mood=surprise')} style={{ all: 'unset', cursor: 'pointer', display: 'block', marginTop: 18 }} aria-label="Open today’s first idea">
+            <div className="tiny" style={{ color: '#b9b1a4', marginBottom: 6 }}>First idea for {OCCASION_LABEL[occasion].toLowerCase()} · {look.score.total}/100</div>
+            <OutfitBoard compact outfit={look} />
+          </button>
+        )}
+        {!look && <div style={{ marginTop: 14 }}><MissingBasics /></div>}
       </section>
 
       <section className="section">
