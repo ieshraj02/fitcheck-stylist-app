@@ -2,14 +2,64 @@
 
 A local-first wardrobe and outfit-recommendation app. You photograph your clothes, FITMIND organises them, reads their colours, and styles complete outfits **using only what you own**. It works fully offline. **Gemini is optional, off by default, and can be removed.**
 
+## Run it on your PC — and use it on your phone
+
+1. Install **Node.js 22 or newer** from https://nodejs.org.
+2. Start FITMIND:
+   - **Windows:** double-click **`Start FITMIND.bat`**. If the firewall asks, allow **Private networks** so your phone can connect.
+   - **macOS:** double-click **`Start FITMIND.command`** (or run `./start-fitmind.sh`).
+   - **Linux / any terminal:** `npm start`
+
+   The first run installs and builds automatically (about a minute).
+3. On the PC, open **http://localhost:8787**.
+4. On your phone, connect to the **same Wi-Fi** and scan the **QR code** shown in the terminal, or in the app under **Settings → Use on your phone**. The code works once, for 10 minutes; press Enter in the terminal for a new one.
+5. The phone then offers two options:
+   - **Install the Android app** (recommended): the PC serves `FITMIND.apk` directly. Open the app, tap **Connect to your PC**, and scan the same QR code.
+   - **Use it in the browser:** the first time, the phone warns that the connection "isn't private". That warning is about your PC's own certificate, so continue.
+
+Your PC is now the server: your wardrobe, photos and API key live on the PC and on your phone, and nowhere else. The phone works offline too, and syncs whenever it's on the same Wi-Fi as the PC.
+
+### How the connection stays private
+
+| | |
+|---|---|
+| **Encrypted on Wi-Fi** | Phones reach the PC only over HTTPS (port 8443). The PC's own browser uses `http://localhost:8787`, which is bound to the loopback interface and isn't reachable from the network. |
+| **Your PC, and only your PC** | The PC makes its own certificate. The QR code carries a fingerprint of the certificate's public key, and the Android app trusts exactly that key and nothing else (native pinning in `android/app/src/main/java/.../PinnedWebViewClient.java`). The key is kept when the PC's Wi-Fi address changes, so phones stay trusted. |
+| **No passwords on the network** | Pairing uses a one-time, 10-minute code from the QR. The phone receives a device token, which the PC stores only as a hash. Attempts are rate-limited. Devices are listed in **Settings → Use on your phone**, and *Disconnect* revokes one instantly. Phones unseen for a year are removed automatically. |
+| **Nobody else on the Wi-Fi gets in** | In PC mode, accounts can't be created or guessed from the network. Requests for unknown host names are refused, which blocks DNS-rebinding attacks. Cross-origin access is allowed only for the Android app's own origin. |
+| **Secrets stay secret** | Your Gemini API key is encrypted on the PC (AES-256-GCM) and never sent to a phone or browser. Data files are created with owner-only permissions. |
+| **Phone app hardening** | Release-signed and not debuggable. Android backups and device-to-device transfer are disabled, so the wardrobe and token never leave the phone that way. Cleartext HTTP is blocked, and WebView debugging is off. |
+| **Free internet use, minimal sharing** | Weather calls send coordinates rounded to about 1 km. Gemini, if you enable it, receives only what each request needs, after you consent. No analytics, no ads, no trackers. |
+
+### Automatic clean-up
+
+Cache that is no longer useful is deleted automatically. Your wardrobe, outfits and history are never touched.
+
+- **On the phone or browser** (daily, when idle, or **Settings → Storage → Clean up now**): photos nothing refers to any more (with a grace period for photos you're still reviewing), cached AI answers older than 30 days (capped at 300), deletion markers that have already synced, orphaned upload-queue entries, and stale forecasts. The app also asks the browser to treat your wardrobe as persistent storage.
+- **On the PC** (at start and every 6 hours): expired logins and pairing codes, AI cache older than 30 days, photos no longer used by any item (after 7 days), stray upload files, old deletion markers (90 days), long-unused devices, and a weekly database compaction.
+
+### Build the Android app
+
+The PC serves `dist-android/FITMIND.apk` to phones from the QR page. To build it yourself, you need the JDK 21 and the Android SDK (`ANDROID_HOME`):
+
 ```
-npm install
-npm run build && npm start        # http://localhost:8787  (production: API + PWA)
-npm run dev                        # Vite on :5173 + API on :8787 with hot reload
-npm test                           # engine unit tests + server integration tests
+npm run android:build        # → dist-android/FITMIND.apk (release-signed)
 ```
 
-Requires Node ≥ 22.5. The server uses the built-in `node:sqlite` driver, so there are no native modules to compile and **no runtime npm dependencies on the server**. On a new device, tap **Explore with a sample wardrobe** to try every feature with 27 illustrated pieces.
+The first build creates your signing key in `android/keystore/`. It is git-ignored; **back it up**, because updates must be signed with the same key. Or push a tag such as `v1.0.0`: `.github/workflows/android.yml` builds the APK and attaches it to a GitHub Release that anyone can download. Add the four `FITMIND_KEYSTORE_*` secrets so every release uses the same key.
+
+To install the APK, the phone must allow "Install unknown apps" for the browser or file manager it was opened from. Android asks the first time.
+
+### Developer commands
+
+```
+npm start                    # build if needed, run the PC server (QR in the terminal)
+npm run dev                  # Vite on :5173 + API with hot reload
+npm test                     # engine unit tests + server integration tests
+FITMIND_MODE=cloud npm run serve   # single HTTP listener with email accounts, for hosting behind HTTPS
+```
+
+Requires Node ≥ 22.5. The server uses the built-in `node:sqlite` driver, so there are no native modules to compile. On a new device, tap **Explore with a sample wardrobe** to try every feature with 27 illustrated pieces.
 
 ---
 
@@ -76,7 +126,10 @@ client/src/
                    studio.ts + vision.worker.ts — photo pipeline and product rendering
   ai/              The ONLY Gemini-aware code (gate, consent, cache, fallback)
   features/        Screens        ui/  Shared components
-server/            node:http + node:sqlite — auth, sync, images, Gemini proxy, weather/place proxy, static PWA
+server/            node:http + node:sqlite — pairing & device tokens, sync, images, Gemini proxy,
+                   weather/place proxy, LAN HTTPS + QR (local.mjs), clean-up (maintenance.mjs), static PWA
+android/           Capacitor Android app: certificate pinning, hardened manifest, icons
+scripts/           start.mjs (one-command start), build-apk.mjs, android-assets.cjs
 e2e/               Playwright journeys (sync/Gemini/offline, realistic photos, today, weather) + mock Gemini/weather endpoints
 ```
 

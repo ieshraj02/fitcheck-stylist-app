@@ -1,4 +1,5 @@
 // End-to-end journeys: photo upload, two-device sync, Gemini consent/cache/fallback, offline.
+// NOTE: uses email accounts, so run the server with FITMIND_MODE=cloud for this journey.
 // Run: node e2e/mock-gemini.cjs & GEMINI_BASE_URL=http://localhost:8799 FITMIND_DATA=$(mktemp -d) npm start & node e2e/journeys.cjs
 const { chromium } = require('playwright');
 const B = 'http://localhost:8787/';

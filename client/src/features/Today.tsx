@@ -46,7 +46,8 @@ export function Today() {
   const req: GenerateRequest = useMemo(() => ({
     occasion, moods: mood && mood !== 'surprise' ? [mood] : [], weather, season, seed: 7,
   }), [occasion, mood, weather, season]);
-  const sessionKey = `${today()}|${occasion}|${mood}|${w.feats.length}`;
+  // Not keyed on the wardrobe: pieces arriving from sync just become available to the next look
+  const sessionKey = `${today()}|${occasion}|${mood}`;
 
   const [session, setSession] = useState<TodaySession>(() => (memo?.key === sessionKey ? memo.session : newSession()));
   const [index, setIndex] = useState(() => (memo?.key === sessionKey ? memo.index : -1));

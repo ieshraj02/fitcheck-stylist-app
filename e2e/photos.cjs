@@ -107,7 +107,7 @@ const SNEAKER = 'M120 640 L130 520 Q240 470 330 440 L440 380 Q520 430 600 460 L7
 
   // Edit photo of an existing item
   await p.goto(B + '#/wardrobe'); await p.waitForTimeout(500);
-  await p.locator('.wgrid .tile', { hasText: 'Charcoal wool trousers' }).click(); await p.waitForTimeout(400);
+  await p.locator('.wgrid .tile', { hasText: 'Charcoal wool trousers' }).first().click(); await p.waitForTimeout(400);
   await p.getByRole('button', { name: 'Edit photo' }).click(); await p.waitForSelector('.studio canvas', { timeout: 15000 });
   await p.getByRole('button', { name: 'Done' }).click(); await p.waitForTimeout(800);
   console.log('edit photo toast:', await p.locator('.toast').innerText().catch(() => 'none'));

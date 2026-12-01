@@ -13,6 +13,7 @@ import { Insights, Shopping } from './features/Insights';
 import { CalendarPage, Packing, SavedOutfits } from './features/Calendar';
 import { Profile, Onboarding } from './features/Profile';
 import { Settings, AISettings } from './features/Settings';
+import { ConnectPage, PairPage } from './features/Connect';
 
 function Router({ route }: { route: string }) {
   const path = route.split('?')[0];
@@ -42,6 +43,8 @@ function Router({ route }: { route: string }) {
     case '/profile/onboarding': return <Onboarding />;
     case '/settings': return <Settings />;
     case '/settings/ai': return <AISettings />;
+    case '/pair': return <PairPage />;
+    case '/connect': return <ConnectPage />;
     default: return <Home />;
   }
 }
@@ -51,7 +54,7 @@ const NAV: [string, string, keyof typeof Icon, string[]][] = [
   ['/wardrobe', 'Wardrobe', 'wardrobe', ['/wardrobe', '/item']],
   ['/style', 'Style AI', 'spark', ['/style', '/guide', '/palette', '/tools', '/creative', '/insights', '/shopping']],
   ['/calendar', 'Calendar', 'calendar', ['/calendar', '/outfits']],
-  ['/profile', 'Profile', 'profile', ['/profile', '/settings']],
+  ['/profile', 'Profile', 'profile', ['/profile', '/settings', '/connect']],
 ];
 
 function Consent() {

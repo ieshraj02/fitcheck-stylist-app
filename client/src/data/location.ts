@@ -11,6 +11,8 @@ import * as idb from './idb';
 import { getState, updateSettings } from './store';
 import { fetchForecast, placeName } from './weather';
 import { distanceKm } from '../core/forecast';
+import { isNative } from './api';
+import { Geolocation } from '@capacitor/geolocation';
 
 export type Permission = 'granted' | 'prompt' | 'denied' | 'unsupported';
 /** What, if anything, to suggest to the user about location. */
@@ -34,6 +36,14 @@ export function useLocationStatus(): LocationStatus {
 }
 
 export async function permissionState(): Promise<Permission> {
+  if (isNative()) {
+    // Android app: the OS permission ("While using the app" / "Only this time" / "Don't allow")
+    try {
+      const p = await Geolocation.checkPermissions();
+      const st = p.coarseLocation ?? p.location;
+      return st === 'granted' ? 'granted' : st === 'denied' ? 'denied' : 'prompt';
+    } catch { return 'unsupported'; }
+  }
   try {
     if (!('geolocation' in navigator)) return 'unsupported';
     const p = await navigator.permissions?.query({ name: 'geolocation' as PermissionName });
@@ -70,7 +80,20 @@ async function evaluate(permission?: Permission) {
   return perm;
 }
 
-function position(timeout = 12000): Promise<GeolocationPosition> {
+async function position(timeout = 12000): Promise<{ coords: { latitude: number; longitude: number; accuracy: number } }> {
+  if (isNative()) {
+    try {
+      const perm = await Geolocation.checkPermissions();
+      if ((perm.coarseLocation ?? perm.location) !== 'granted') {
+        const r = await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
+        if ((r.coarseLocation ?? r.location) !== 'granted') throw Object.assign(new Error('denied'), { code: 1 });
+      }
+      return await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout, maximumAge: 10 * 60000 });
+    } catch (e) {
+      const msg = String((e as Error).message ?? '');
+      throw Object.assign(new Error(msg), { code: (e as { code?: number }).code === 1 || /denied|permission/i.test(msg) ? 1 : 2 });
+    }
+  }
   return new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: false, timeout, maximumAge: 10 * 60000 }));
 }
 
@@ -88,7 +111,7 @@ export async function requestLocation(): Promise<boolean> {
     await evaluate();
     return true;
   } catch (e) {
-    const err = e as GeolocationPositionError;
+    const err = e as { code?: number };
     if (err?.code === 1) { set({ permission: 'denied', nudge: 'denied', error: undefined }); }
     else set({ error: err?.code === 3 ? 'Took too long to find you — try again, or search a city.' : 'Couldn’t get your location — try again, or search a city.' });
     return false;
@@ -132,6 +155,7 @@ export async function useDeviceLocation() {
 
 /** Platform-specific help for turning location on "always". */
 export function enableHelp(): { title: string; steps: string[] } {
+  if (isNative()) return { title: 'In the FITMIND app', steps: ['Open your phone’s Settings → Apps → FITMIND', 'Tap Permissions → Location', 'Choose “Allow only while using the app” (approximate is fine)'] };
   const ua = navigator.userAgent;
   const standalone = matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone;
   if (/iPhone|iPad|iPod/.test(ua)) {

@@ -1,0 +1,16 @@
+{
+  "appId": "app.fitmind.stylist",
+  "appName": "FITMIND",
+  "webDir": "client/dist",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

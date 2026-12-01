@@ -5,6 +5,9 @@ import { api } from '../data/api';
 import { aiStatus, clearAICache, gate, listModels, refreshStatus, removeKey, saveKey, testConnection, updateAISettings, UNAVAILABLE_TEXT } from '../ai/gemini';
 import { PageHead, Toggle, go, toast, Seg } from '../ui/kit';
 import { LocationSheet } from '../ui/Location';
+import { ConnectionCard } from './Connect';
+import { runLocalMaintenance, storageSummary } from '../data/maintenance';
+import { isNative } from '../data/api';
 import { useLocationStatus } from '../data/location';
 
 export function Settings() {
@@ -12,6 +15,7 @@ export function Settings() {
   const items = useStore((x) => x.items);
   const [wx, setWx] = useState(false);
   const loc = useLocationStatus();
+  const account = useStore((x) => x.account);
   return (
     <div className="page" style={{ maxWidth: 760 }}>
       <button className="link" onClick={() => go('/profile')}>← Profile</button>
@@ -19,13 +23,15 @@ export function Settings() {
       <a href="#/settings/ai" className="card dark section row between" style={{ textDecoration: 'none' }}>
         <div><div className="eyebrow" style={{ color: '#c9bba8' }}>AI & Intelligence</div><h3 style={{ marginTop: 4 }}>Local engine · Gemini integration</h3></div><span>→</span>
       </a>
-      <AccountCard />
+      <ConnectionCard />
+      {!account.kind && !account.localMode && !isNative() && <AccountCard />}
       <div className="card flat section">
         <h3>Preferences</h3>
         <div className="setting"><span>Temperature</span><Seg options={['C', 'F'] as const} value={s.weather.units} onChange={(v) => updateSettings({ weather: { ...s.weather, units: v } })} labels={{ C: '°C', F: '°F' }} /></div>
         <div className="setting"><span>Hemisphere (for seasons)</span><Seg options={['north', 'south'] as const} value={s.hemisphere} onChange={(v) => updateSettings({ hemisphere: v })} labels={{ north: 'Northern', south: 'Southern' }} /></div>
         <div className="setting"><div><div>Weather location</div><div className="tiny muted">{s.weather.source === 'gps' ? `Your location${s.weather.label ? ` · ${s.weather.label}` : ''} · ${loc.permission === 'granted' ? 'allowed on every visit' : loc.permission === 'denied' ? 'blocked in browser' : 'asks each visit'}` : s.weather.label ? `${s.weather.label} (chosen city)` : 'Not set — using seasonal weather'}</div></div><button className="btn sm ghost" onClick={() => setWx(true)}>Change</button></div>
       </div>
+      <StorageCard />
       <DataCard hasSample={items.some((i) => i.source === 'sample')} />
       <div className="card flat section small muted">
         FITMIND is local-first: your wardrobe, photos, outfits and calendar live on this device and work offline. An account adds encrypted-in-transit sync and backup. No analytics, no ads, no third-party trackers.
@@ -72,6 +78,28 @@ function AccountCard() {
       {err && <div className="notice warn small">{err}</div>}
       <button className="btn" disabled={busy || !online || !email || pw.length < 8} onClick={submit}>{busy ? <span className="spinner" /> : mode === 'register' ? 'Create account' : 'Sign in'}</button>
       {!online && <span className="tiny muted">You’re offline — everything still works locally.</span>}
+    </div>
+  );
+}
+
+function StorageCard() {
+  const [sum, setSum] = useState<Awaited<ReturnType<typeof storageSummary>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => storageSummary().then(setSum);
+  useEffect(() => { void load(); }, []);
+  const mb = (b?: number) => (b === undefined ? '—' : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
+  return (
+    <div className="card flat section">
+      <h3>Storage</h3>
+      <div className="setting"><div><div>On this device</div><div className="tiny muted">{sum ? `${mb(sum.usage)} used · ${sum.photos} photos (${mb(sum.photoBytes)}) · ${sum.aiCached} cached AI answers` : 'Measuring…'}</div></div></div>
+      <div className="setting"><div><div>Automatic clean-up</div><div className="tiny muted">Once a day FITMIND removes photos nothing uses any more, AI answers older than 30 days and old sync leftovers. Your wardrobe and history are never touched.</div></div>
+        <button className="btn sm ghost" disabled={busy} onClick={async () => {
+          setBusy(true);
+          const s = await runLocalMaintenance(Date.now(), { imageGraceMs: 10 * 60000 });
+          setBusy(false); void load();
+          const n = s.images + s.aiCache + s.tombstones + s.outbox;
+          toast(n ? `Cleaned up ${s.images} unused photos (${mb(s.imageBytes)}), ${s.aiCache} old AI answers, ${s.tombstones + s.outbox} sync leftovers` : 'Already tidy — nothing to remove');
+        }}>{busy ? <span className="spinner" /> : 'Clean up now'}</button></div>
     </div>
   );
 }

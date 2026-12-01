@@ -250,3 +250,12 @@ it('sample wardrobe is well-formed', () => {
     }
   }
 });
+
+import { sha256js } from '../data/images';
+import { createHash } from 'node:crypto';
+it('JS SHA-256 fallback matches the real thing', () => {
+  for (const s of ['', 'abc', 'x'.repeat(1000), 'FITMIND 👗'.repeat(37)]) {
+    const b = new TextEncoder().encode(s);
+    expect(sha256js(b)).toBe(createHash('sha256').update(b).digest('hex'));
+  }
+});

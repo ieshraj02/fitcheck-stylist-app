@@ -34,6 +34,7 @@ export function Home() {
   const weather = useStore((s) => s.weather);
   const units = useStore((s) => s.settings.weather.units);
   const wears = useStore((s) => s.wears);
+  const account = useStore((s) => s.account);
   const ctx = useGenContext();
   const w = useWardrobe();
   const season = useSeason();
@@ -75,6 +76,12 @@ export function Home() {
         )}
       </button>
       <LocationNudge onOpen={() => setWxOpen(true)} />
+      {account.kind === 'owner' && (
+        <button className="nudge" style={{ width: '100%', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }} onClick={() => go('/connect')}>
+          <div style={{ flex: 1 }}><div className="small" style={{ fontWeight: 600 }}>📱 Use FITMIND on your phone</div><div className="tiny muted">Scan a QR code to photograph clothes and pick outfits from your phone. Everything stays on this PC.</div></div>
+          <span className="btn sm">Show QR</span>
+        </button>
+      )}
 
       <section className="hero-today">
         <div className="eyebrow" style={{ color: '#c9bba8' }}>Your stylist</div>

@@ -4,6 +4,7 @@ import { dismissNudge, enableHelp, requestLocation, useDeviceLocation, useLocati
 import { CONDITION_LABEL, fmtDeg, fmtTemp, searchCity, setCity } from '../data/weather';
 import type { Weather } from '../core/types';
 import { Icon, Sheet, toast } from './kit';
+import { isNative } from '../data/api';
 
 /** Explains why, recommends "always", then (and only then) triggers the browser prompt. */
 export function LocationSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -45,7 +46,7 @@ export function LocationSheet({ open, onClose }: { open: boolean; onClose: () =>
           <div className="card flat stack" style={{ gap: 10 }}>
             <p className="small" style={{ margin: 0 }}>FITMIND uses your location to check <strong>today’s forecast from two free weather services</strong> (Open-Meteo and MET Norway) and cross-checks them, so your outfit matches the real day — the morning chill, the afternoon warmth and any rain.</p>
             <p className="tiny muted" style={{ margin: 0 }}>Your position is rounded to about 1 km before it leaves your phone and is never stored on a server.</p>
-            <div className="notice small"><span>{st.nudge === 'once' ? <>Last time you chose <strong>“Allow this time”</strong>, so I have to ask again. </> : <>When your browser asks, </>}choose <strong>“Allow on every visit”</strong> (on iPhone: <strong>“Allow”</strong> / <strong>“While Using the App”</strong>). Then I can check the weather every morning without asking.</span></div>
+            <div className="notice small"><span>{st.nudge === 'once' ? <>Last time you chose <strong>“Allow this time”</strong>, so I have to ask again. </> : <>When your browser asks, </>}choose <strong>{isNative() ? '“While using the app”' : '“Allow on every visit”'}</strong>{isNative() ? ' (not “Only this time”)' : <> (on iPhone: <strong>“Allow”</strong> / <strong>“While Using the App”</strong>)</>}. Then I can check the weather every morning without asking.</span></div>
             <button className="btn" onClick={wx.source === 'city' ? () => useDeviceLocation() : allow} disabled={st.busy || !online}>{st.busy ? <span className="spinner" /> : '📍'} {usingGps ? 'Update my location' : 'Allow location'}</button>
             {st.error && <div className="notice warn small"><span>{st.error}</span></div>}
           </div>
@@ -127,7 +128,7 @@ export function LocationNudge({ onOpen }: { onOpen: () => void }) {
   if (!st.nudge) return null;
   const copy = {
     ask: { title: 'Dress for today’s real weather', body: 'Share your location and I’ll cross-check two forecasts for where you are.', cta: 'Set up weather' },
-    once: { title: 'Location was allowed just once', body: 'Choose “Allow on every visit” next time and I’ll check the weather every morning, no asking.', cta: 'Update weather now' },
+    once: { title: 'Location was allowed just once', body: isNative() ? 'Choose “While using the app” next time and I’ll check the weather every morning, no asking.' : 'Choose “Allow on every visit” next time and I’ll check the weather every morning, no asking.', cta: 'Update weather now' },
     denied: { title: 'Location is blocked', body: 'Outfits are using a chosen city or seasonal weather. You can turn location on any time.', cta: 'Show me how' },
   }[st.nudge];
   return (

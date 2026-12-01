@@ -30,9 +30,9 @@ function openMeteoBody() {
 
   await p.goto(B); await p.getByText('Explore with a sample wardrobe').click();
   await p.waitForSelector('.hero-today', { timeout: 15000 }); await p.waitForTimeout(500);
-  log('1. first visit nudge:', await p.locator('.nudge .small').first().innerText().catch(() => 'none'), '| geolocation calls before asking:', await p.evaluate(() => window.__geoCalls || 0));
+  log('1. first visit nudge:', await p.locator('.nudge', { hasNotText: 'Use FITMIND on your phone' }).locator('.small').first().innerText().catch(() => 'none'), '| geolocation calls before asking:', await p.evaluate(() => window.__geoCalls || 0));
 
-  await p.locator('.nudge').getByRole('button', { name: 'Set up weather' }).click(); await p.waitForTimeout(300);
+  await p.getByRole('button', { name: 'Set up weather' }).click(); await p.waitForTimeout(300);
   const explainer = await p.locator('[role=dialog]').innerText();
   log('   explainer mentions two sources:', /two free weather services/.test(explainer), '| recommends always:', /Allow on every visit/.test(explainer), '| privacy:', /about 1 km/.test(explainer));
   await p.screenshot({ path: `${SHOTS}/w-explainer.png` });
@@ -48,10 +48,10 @@ function openMeteoBody() {
   // 3. Next visit after "Allow this time": permission is back to prompt
   await ctx.clearPermissions();
   await p.reload(); await p.waitForTimeout(1200);
-  log('3. next visit (allowed once):', await p.locator('.nudge .small').first().innerText().catch(() => 'none'), '| silent geolocation calls:', await p.evaluate(() => window.__geoCalls || 0));
+  log('3. next visit (allowed once):', await p.locator('.nudge', { hasNotText: 'Use FITMIND on your phone' }).locator('.small').first().innerText().catch(() => 'none'), '| silent geolocation calls:', await p.evaluate(() => window.__geoCalls || 0));
   log('   still shows last known weather:', await p.locator('.weather-card .small.muted').first().innerText());
   await p.screenshot({ path: `${SHOTS}/w-once.png` });
-  await p.locator('.nudge').getByRole('button', { name: /Update weather now/ }).click(); await p.waitForTimeout(300);
+  await p.getByRole('button', { name: /Update weather now/ }).click(); await p.waitForTimeout(300);
   log('   sheet acknowledges once:', /Allow this time/.test(await p.locator('[role=dialog]').innerText()));
   await p.keyboard.press('Escape');
 
@@ -59,7 +59,7 @@ function openMeteoBody() {
   await ctx.grantPermissions(['geolocation']);
   omCalls = [];
   await p.reload(); await p.waitForTimeout(1500);
-  log('4. always-allowed visit → nudge:', await p.locator('.nudge').count(), '| auto geolocation:', await p.evaluate(() => window.__geoCalls || 0), '| forecast refetched:', omCalls.length > 0);
+  log('4. always-allowed visit → location nudge:', await p.locator('.nudge', { hasNotText: 'Use FITMIND on your phone' }).count(), '| auto geolocation:', await p.evaluate(() => window.__geoCalls || 0), '| forecast refetched:', omCalls.length > 0);
 
   // 5. Sources disagree / one source down
   await fetch('http://localhost:8798/mode?met=warm');
@@ -77,7 +77,7 @@ function openMeteoBody() {
   // 6. Blocked: the user said no in the browser prompt
   await ctx.clearPermissions();
   await p.reload(); await p.waitForTimeout(800);
-  await p.locator('.nudge').getByRole('button').first().click(); await p.waitForTimeout(200);
+  await p.locator('.nudge', { hasNotText: 'Use FITMIND on your phone' }).getByRole('button').first().click(); await p.waitForTimeout(200);
   await p.getByRole('button', { name: /Update my location|Allow location/ }).click(); await p.waitForTimeout(800);
   const blocked = await p.locator('[role=dialog]').innerText();
   log('6. denied →', /Location is blocked/.test(blocked), '| shows how to enable:', /Location/.test(blocked) && /Allow/.test(blocked));

@@ -24,7 +24,11 @@ export const DEFAULT_SETTINGS: Settings = {
   hemisphere: 'north',
 };
 
-export interface Account { email?: string; lastSync?: number; syncing?: boolean; syncError?: string; serverReachable?: boolean }
+export interface Account {
+  email?: string; lastSync?: number; syncing?: boolean; syncError?: string; serverReachable?: boolean;
+  /** owner = this PC itself; device = a phone paired with the PC; account = email login */
+  kind?: 'owner' | 'device' | 'account'; pcName?: string; deviceName?: string; localMode?: boolean;
+}
 
 export interface State {
   ready: boolean;
@@ -78,6 +82,22 @@ export async function write<T extends SyncMeta>(store: SyncStore, rec: T, opts: 
     onLocalChange?.();
   }
   return r;
+}
+
+/** Apply many synced records with a single state update (no render storm during sync). */
+export function applyManyToMemory(changes: { store: SyncStore; rec: SyncMeta }[]) {
+  if (!changes.length) return;
+  const patch: Partial<State> = {};
+  const lists = new Map<keyof State, Map<string, SyncMeta>>();
+  for (const { store, rec } of changes) {
+    if (store === 'profile') { patch.profile = rec as StyleProfile; continue; }
+    const key = STORE_KEY[store];
+    if (!lists.has(key)) lists.set(key, new Map((state[key] as SyncMeta[]).map((x) => [x.id, x])));
+    const m = lists.get(key)!;
+    if (rec.deleted) m.delete(rec.id); else m.set(rec.id, rec);
+  }
+  for (const [key, m] of lists) (patch as Record<string, unknown>)[key] = [...m.values()];
+  setState(patch);
 }
 
 export function applyToMemory(store: SyncStore, rec: SyncMeta) {

@@ -4,3 +4,7 @@ client/dist
 *.log
 .env
 e2e-shots
+dist-android/
+android/keystore.properties
+android/*.jks
+android/keystore/
