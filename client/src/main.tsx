@@ -4,7 +4,7 @@ import { App } from './App';
 import { init } from './data/store';
 import { checkSession, startSync } from './data/sync';
 import { refreshStatus } from './ai/gemini';
-import { refreshWeatherIfStale } from './data/weather';
+import { initLocation } from './data/location';
 import './styles/app.css';
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
@@ -12,7 +12,7 @@ createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictM
 // Local data first — the app is fully usable before (or without) any network.
 init().then(async () => {
   startSync();
-  void refreshWeatherIfStale();
+  void initLocation();
   await checkSession();
   void refreshStatus();
 });

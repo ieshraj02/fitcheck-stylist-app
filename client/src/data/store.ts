@@ -14,7 +14,7 @@ import { putImageBlob } from './images';
 
 export interface Settings {
   ai: { localOnly: boolean; wifiOnly: boolean; askBefore: boolean; dailyLimit: number };
-  weather: { lat?: number; lon?: number; label?: string; units: 'C' | 'F' };
+  weather: { lat?: number; lon?: number; label?: string; units: 'C' | 'F'; source?: 'gps' | 'city' | 'manual'; accuracy?: number };
   hemisphere: 'north' | 'south';
 }
 

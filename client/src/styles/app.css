@@ -329,3 +329,7 @@ textarea.input { resize: vertical; min-height: 80px; }
 .shutter { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 4px; cursor: pointer; }
 .shutter i { display: block; width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .1s; }
 .shutter:active i { transform: scale(.9); }
+
+/* ------------------------------------------------------------ weather */
+.weather-card { width: 100%; margin-top: 18px; display: flex; gap: 14px; align-items: center; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.nudge { display: flex; gap: 12px; align-items: center; margin-top: 10px; padding: 12px 14px; border-radius: 16px; background: #f1ebdf; border: 1px solid var(--line); animation: rise 0.4s var(--ease); }

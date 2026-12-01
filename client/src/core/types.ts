@@ -238,6 +238,15 @@ export interface Weather {
   /** 'season' = no forecast; typical weather for the season was assumed. */
   source: 'live' | 'manual' | 'cached' | 'season';
   fetchedAt?: number;
+  /** Range over the hours you'll be out (live forecasts only). */
+  dayMinC?: number;
+  dayMaxC?: number;
+  /** 0..1 */
+  rainChance?: number;
+  /** Cross-check between independent forecast sources. */
+  agreement?: 'agree' | 'disagree' | 'single';
+  disagreementC?: number;
+  sources?: { name: string; tempC: number; maxC?: number; minC?: number }[];
 }
 
 export interface GenerateRequest {

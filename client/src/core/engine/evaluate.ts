@@ -206,7 +206,18 @@ export function evaluate(p: Pieces, ctx: EvalContext): Evaluation {
     const wet = ctx.weather.condition === 'rain' || ctx.weather.condition === 'storm' || ctx.weather.condition === 'snow';
     if (wet && p.shoes && !p.shoes.rainSafe) { weather -= 0.25; reasons.push({ kind: 'warning', text: `${cap(label(p.shoes))} and rain don’t mix — consider a leather or rubber-soled pair.` }); }
     if (wet && p.shoes && p.shoes.lch.L > 0.85) weather -= 0.08;
-    if (weather > 0.75 && !bySeason) reasons.push({ kind: 'weather', text: weatherLine(t, p, ctx.weather.condition) });
+    // The day ahead: a big swing wants a layer you can take off
+    const { dayMinC: lo2, dayMaxC: hi2, rainChance } = ctx.weather;
+    const layer = p.outerwear ?? (p.top && ['knit', 'cardigan', 'overshirt', 'sweatshirt', 'hoodie'].includes(p.top.sub.key) ? p.top : undefined);
+    if (lo2 !== undefined && hi2 !== undefined && hi2 - lo2 >= 7) {
+      if (layer) reasons.push({ kind: 'weather', text: `It goes from ${Math.round(lo2)}° to ${Math.round(hi2)}° today — the ${label(layer, false)} comes off when it warms up.` });
+      else if (lo2 < 13) { weather -= 0.12; reasons.push({ kind: 'warning', mild: true, text: `Cool start (${Math.round(lo2)}°) and ${Math.round(hi2)}° later — bring a layer.` }); }
+    }
+    if (rainChance !== undefined && rainChance >= 0.3 && rainChance < 0.55 && p.shoes && !p.shoes.rainSafe) {
+      weather -= 0.08;
+      reasons.push({ kind: 'warning', mild: true, text: `${Math.round(rainChance * 100)}% chance of showers — maybe not the ${label(p.shoes, false)}.` });
+    }
+    if (weather > 0.75 && !bySeason && !reasons.some((r) => r.kind === 'weather')) reasons.push({ kind: 'weather', text: weatherLine(t, p, ctx.weather.condition) });
   }
   // Season fit for every piece
   const offSeason = all.filter((f) => !f.seasons.includes(ctx.season));

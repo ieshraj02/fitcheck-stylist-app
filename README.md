@@ -33,6 +33,15 @@ Requires Node ≥ 22.5. The server uses the built-in `node:sqlite` driver, so th
 - **Type what it is:** "navy wool overcoat from COS" or "Levi's light wash jeans" sets type, category, colours, material, pattern, fit and brand, and shows what it understood before applying. It covers about 160 everyday garment phrases and 70 brands, with suggestions as you type.
 - **It learns from you.** Every piece you confirm stores a silhouette and texture fingerprint. New photos are matched against *your own* labelled clothes first ("Matched to your Navy polo shirt"), so corrections stick.
 
+**Weather from your location, cross-checked.**
+- **Two sources:** FITMIND checks two independent free forecasts and compares them: Open-Meteo, called straight from the device, and MET Norway (the Norwegian national weather service), called through your FITMIND server because its terms require an app User-Agent. You see "2 sources agree", or "Sources differ by 7°", in which case the average is used and layers are suggested. If one service is down, the other is enough.
+- **Place name:** your coordinates are turned into a place name ("Shoreditch, London") via OpenStreetMap, so you can see at a glance that the weather is for where you actually are.
+- **Dressing for the day:** outfits are planned for the hours ahead, not just this moment, using the day's high and low, rain chance, and the morning-to-afternoon swing ("It goes from 6° to 16° today — the bomber comes off when it warms up").
+- **Asking first, never by surprise:** FITMIND explains why it wants your location before the browser prompt appears, and recommends **"Allow on every visit"** (iPhone: **"While Using the App"**) so the weather can update every morning without asking.
+- **If you chose "Allow this time":** the browser asks again next visit. FITMIND notices and shows a gentle, dismissible reminder, and keeps using your last known position meanwhile.
+- **If location is blocked:** step-by-step instructions for your browser or phone, with city search and manual entry as alternatives.
+- **Privacy:** coordinates are rounded to about 1 km before leaving the device, and nothing about you is sent to the weather services.
+
 ## What's in it
 
 | Area | Highlights |
@@ -55,6 +64,7 @@ client/src/
     color.ts         OKLab/OKLCh colour science, naming, harmony, palettes, seasons
     vision.ts        Background segmentation, k-means dominant colours, shape/texture features
     recognize.ts     Garment recognition from silhouette + texture + colour + filename hints
+    forecast.ts      Normalise Open-Meteo + MET Norway, cross-check, day-ahead dressing temperature
     identify.ts      Free-text description parser, typing suggestions, personal nearest-neighbour learning
     catalog.ts       58 garment types with formality, warmth, structure and aesthetics
     engine/          features → evaluate (scoring + reasons) → generate (beam search) → insights
@@ -62,12 +72,12 @@ client/src/
     personal.ts      Colour analysis, profile learning, style challenges
     guide.ts         Local fashion-guide intent parser and answers
     sample.ts        Illustrated sample wardrobe (SVG drawn in code)
-  data/            IndexedDB store, image store (SHA-256 addressed), sync, weather,
+  data/            IndexedDB store, image store (SHA-256 addressed), sync, weather + location permission,
                    studio.ts + vision.worker.ts — photo pipeline and product rendering
   ai/              The ONLY Gemini-aware code (gate, consent, cache, fallback)
   features/        Screens        ui/  Shared components
-server/            node:http + node:sqlite — auth, sync, images, Gemini proxy, static PWA
-e2e/               Playwright journeys (sync/Gemini/offline, realistic photos, today) + a mock Gemini endpoint
+server/            node:http + node:sqlite — auth, sync, images, Gemini proxy, weather/place proxy, static PWA
+e2e/               Playwright journeys (sync/Gemini/offline, realistic photos, today, weather) + mock Gemini/weather endpoints
 ```
 
 **Local-first data flow.** Every write goes to IndexedDB first, then to an outbox, and is broadcast to other open tabs. Signing in is optional. Once signed in, a background sync pushes the outbox and pulls changes by cursor whenever the app comes online, regains focus, or a minute passes.
@@ -126,5 +136,6 @@ Gemini lives under **Settings → AI & Intelligence → Gemini Integration**. Fr
 - **On-device recognition is heuristic.** It works from silhouette, texture and colour, so colour extraction is accurate but garment type can be wrong for unusual items. It shows its confidence, offers one-tap alternatives, accepts typed descriptions, and learns from your corrections. Gemini can enhance recognition per item.
 - **Background removal** handles plain, gradient-lit and textured (wood, rug) surfaces, and soft shadows. A light-grey garment next to a strong shadow on a white surface is genuinely ambiguous by colour alone. In that case the garment is always kept whole and the shadow is left for one tap in Touch up. Very busy backgrounds (patterned duvets, clutter) still need touch-up or the "keep original background" option.
 - **Wi-Fi-only** depends on the browser reporting the connection type. Most desktop browsers don't, so it can only block when mobile data or data-saver is reported.
-- **Weather** uses Open-Meteo (free, keyless) only after you choose a location. Manual entry works offline.
+- **Weather** is fetched only after you choose to share your location or pick a city. Manual entry works offline. Operators should set `FITMIND_CONTACT` (a website or ops email) so the server's User-Agent identifies the deployment to MET Norway and OpenStreetMap as their terms ask. The server follows their caching and rate-limit rules: it honours MET's `Expires` header and makes at most 1 Nominatim request per second, with 7-day caching. The data is CC BY 4.0 (Open-Meteo, MET Norway) and ODbL (OpenStreetMap), and the app shows the attribution.
+- **Location permission** wording varies by browser. "Allow this time" is detected on the *next* visit, because browsers don't report it at the moment you choose it.
 - **Selfie colour analysis** is approximate (lighting matters). The questionnaire carries most of the weight.

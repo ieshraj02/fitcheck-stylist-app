@@ -4,12 +4,14 @@ import { signIn, signOut, syncNow } from '../data/sync';
 import { api } from '../data/api';
 import { aiStatus, clearAICache, gate, listModels, refreshStatus, removeKey, saveKey, testConnection, updateAISettings, UNAVAILABLE_TEXT } from '../ai/gemini';
 import { PageHead, Toggle, go, toast, Seg } from '../ui/kit';
-import { WeatherSheet } from './Home';
+import { LocationSheet } from '../ui/Location';
+import { useLocationStatus } from '../data/location';
 
 export function Settings() {
   const s = useStore((x) => x.settings);
   const items = useStore((x) => x.items);
   const [wx, setWx] = useState(false);
+  const loc = useLocationStatus();
   return (
     <div className="page" style={{ maxWidth: 760 }}>
       <button className="link" onClick={() => go('/profile')}>← Profile</button>
@@ -22,13 +24,13 @@ export function Settings() {
         <h3>Preferences</h3>
         <div className="setting"><span>Temperature</span><Seg options={['C', 'F'] as const} value={s.weather.units} onChange={(v) => updateSettings({ weather: { ...s.weather, units: v } })} labels={{ C: '°C', F: '°F' }} /></div>
         <div className="setting"><span>Hemisphere (for seasons)</span><Seg options={['north', 'south'] as const} value={s.hemisphere} onChange={(v) => updateSettings({ hemisphere: v })} labels={{ north: 'Northern', south: 'Southern' }} /></div>
-        <div className="setting"><div><div>Weather location</div><div className="tiny muted">{s.weather.label ?? 'Not set — using seasonal defaults'}</div></div><button className="btn sm ghost" onClick={() => setWx(true)}>Change</button></div>
+        <div className="setting"><div><div>Weather location</div><div className="tiny muted">{s.weather.source === 'gps' ? `Your location${s.weather.label ? ` · ${s.weather.label}` : ''} · ${loc.permission === 'granted' ? 'allowed on every visit' : loc.permission === 'denied' ? 'blocked in browser' : 'asks each visit'}` : s.weather.label ? `${s.weather.label} (chosen city)` : 'Not set — using seasonal weather'}</div></div><button className="btn sm ghost" onClick={() => setWx(true)}>Change</button></div>
       </div>
       <DataCard hasSample={items.some((i) => i.source === 'sample')} />
       <div className="card flat section small muted">
         FITMIND is local-first: your wardrobe, photos, outfits and calendar live on this device and work offline. An account adds encrypted-in-transit sync and backup. No analytics, no ads, no third-party trackers.
       </div>
-      <WeatherSheet open={wx} onClose={() => setWx(false)} />
+      <LocationSheet open={wx} onClose={() => setWx(false)} />
     </div>
   );
 }

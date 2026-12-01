@@ -7,9 +7,9 @@ import { challengesFor } from '../core/personal';
 import { OCCASION_LABEL, type GenerateRequest, type Occasion, type Weather } from '../core/types';
 import { OutfitBoard } from '../ui/Outfit';
 import { MOOD_CARDS } from './Today';
-import { ItemImage, go, Icon, Sheet, toast } from '../ui/kit';
-import { CONDITION_LABEL, fmtTemp, getMyLocation, searchCity, setLocation } from '../data/weather';
-import { setWeather } from '../data/store';
+import { ItemImage, go, Icon, toast } from '../ui/kit';
+import { CONDITION_LABEL, fmtDeg, fmtTemp } from '../data/weather';
+import { CrossCheckBadge, LocationNudge, LocationSheet } from '../ui/Location';
 
 export function weatherAdvice(w: Weather): string {
   const t = w.feelsLikeC ?? w.tempC;
@@ -20,7 +20,9 @@ export function weatherAdvice(w: Weather): string {
   else if (t < 22) parts.push('Single layer, maybe a light overshirt');
   else if (t < 27) parts.push('Breathable fabrics — linen, cotton');
   else parts.push('As light as possible: linen, shorts if the occasion allows');
+  if (w.dayMinC !== undefined && w.dayMaxC !== undefined && w.dayMaxC - w.dayMinC >= 7) parts.push(`it swings ${Math.round(w.dayMinC)}°→${Math.round(w.dayMaxC)}°, so wear a layer you can take off`);
   if (w.condition === 'rain' || w.condition === 'storm') parts.push('leather or rubber soles, skip suede and canvas');
+  else if ((w.rainChance ?? 0) >= 0.3) parts.push(`${Math.round((w.rainChance ?? 0) * 100)}% chance of showers`);
   if (w.condition === 'snow') parts.push('boots with grip');
   if (w.condition === 'clear' && t > 18) parts.push('sunglasses');
   return parts.join(' · ') + '.';
@@ -56,20 +58,23 @@ export function Home() {
       <div className="eyebrow">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 style={{ marginTop: 6 }}>{greet}{profile.name ? `, ${profile.name}` : ''}.</h1>
 
-      <div className="card flat" style={{ marginTop: 18, display: 'flex', gap: 14, alignItems: 'center', cursor: 'pointer' }} onClick={() => setWxOpen(true)}>
-        <div style={{ width: 40, color: 'var(--taupe-deep)' }}>{Icon.sun}</div>
+      <button className="card flat weather-card" onClick={() => setWxOpen(true)} aria-label="Weather settings">
+        <div style={{ width: 36, color: 'var(--taupe-deep)', flex: 'none' }}>{Icon.sun}</div>
         {weather ? (
-          <div style={{ flex: 1 }}>
-            <div className="row" style={{ gap: 8 }}>
-              <strong style={{ fontFamily: 'var(--serif)', fontSize: 24, fontWeight: 400 }}>{fmtTemp(weather.tempC, units)}</strong>
-              <span className="muted small">{CONDITION_LABEL[weather.condition]}{weather.location ? ` · ${weather.location}` : ''}{weather.source === 'cached' ? ' · cached' : weather.source === 'manual' ? ' · manual' : ''}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <strong style={{ fontFamily: 'var(--serif)', fontSize: 26, fontWeight: 400, lineHeight: 1 }}>{fmtTemp(weather.tempC, units)}</strong>
+              {weather.dayMinC !== undefined && weather.dayMaxC !== undefined && <span className="small">{fmtDeg(weather.dayMinC, units)}–{fmtDeg(weather.dayMaxC, units)}</span>}
+              <span className="muted small">{CONDITION_LABEL[weather.condition]}{weather.location ? ` · ${weather.location}` : ''}{weather.source === 'cached' ? ' · last known' : weather.source === 'manual' ? ' · manual' : ''}</span>
+              <CrossCheckBadge w={weather} />
             </div>
-            <div className="small">{weatherAdvice(weather)}</div>
+            <div className="small" style={{ marginTop: 4 }}>{weatherAdvice(weather)}</div>
           </div>
         ) : (
-          <div style={{ flex: 1 }}><strong>Add weather</strong><div className="small muted">Outfits will match the temperature and rain. Using {season} defaults until then.</div></div>
+          <div style={{ flex: 1 }}><strong>Add weather</strong><div className="small muted">Outfits will match the real day. Using typical {season} weather until then.</div></div>
         )}
-      </div>
+      </button>
+      <LocationNudge onOpen={() => setWxOpen(true)} />
 
       <section className="hero-today">
         <div className="eyebrow" style={{ color: '#c9bba8' }}>Your stylist</div>
@@ -144,7 +149,7 @@ export function Home() {
         </div>
       </section>
 
-      <WeatherSheet open={wxOpen} onClose={() => setWxOpen(false)} />
+      <LocationSheet open={wxOpen} onClose={() => setWxOpen(false)} />
     </div>
   );
 }
@@ -176,40 +181,5 @@ function Welcome() {
         ))}
       </div>
     </div>
-  );
-}
-
-export function WeatherSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const online = useStore((s) => s.online);
-  const units = useStore((s) => s.settings.weather.units);
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState<{ name: string; lat: number; lon: number }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [manual, setManual] = useState<{ t: string; c: Weather['condition'] }>({ t: '15', c: 'cloudy' });
-  const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); onClose(); } catch { toast('Couldn’t get the weather — try manual entry'); } setBusy(false); };
-  return (
-    <Sheet open={open} onClose={onClose} title="Weather">
-      <div className="stack">
-        <p className="small muted" style={{ marginTop: 0 }}>Live weather comes from Open-Meteo (free, no account). Only the coordinates you choose are sent. Manual entry works offline.</p>
-        <button className="btn" disabled={!online || busy} onClick={() => run(async () => { const p = await getMyLocation(); await setLocation(p.lat, p.lon, 'Current location'); })}>Use my location</button>
-        <div className="row">
-          <input className="input" placeholder="Search a city" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={async (e) => { if (e.key === 'Enter' && q) setResults(await searchCity(q).catch(() => [])); }} />
-          <button className="btn ghost" disabled={!online || !q} onClick={async () => setResults(await searchCity(q).catch(() => []))}>Search</button>
-        </div>
-        {results.map((r) => <button key={r.name + r.lat} className="btn ghost block" onClick={() => run(() => setLocation(r.lat, r.lon, r.name.split(',')[0]))}>{r.name}</button>)}
-        <hr className="rule" style={{ margin: '8px 0' }} />
-        <div className="label">Manual ({units === 'F' ? '°F' : '°C'})</div>
-        <div className="row">
-          <input className="input" type="number" value={manual.t} onChange={(e) => setManual({ ...manual, t: e.target.value })} style={{ maxWidth: 100 }} />
-          <select className="input" value={manual.c} onChange={(e) => setManual({ ...manual, c: e.target.value as Weather['condition'] })}>
-            {(Object.keys(CONDITION_LABEL) as Weather['condition'][]).map((c) => <option key={c} value={c}>{CONDITION_LABEL[c]}</option>)}
-          </select>
-          <button className="btn" onClick={() => run(async () => {
-            const v = Number(manual.t);
-            await setWeather({ tempC: units === 'F' ? (v - 32) * 5 / 9 : v, precipitation: manual.c === 'rain' ? 1 : 0, condition: manual.c, source: 'manual', fetchedAt: Date.now() });
-          })}>Set</button>
-        </div>
-      </div>
-    </Sheet>
   );
 }

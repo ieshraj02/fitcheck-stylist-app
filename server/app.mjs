@@ -8,6 +8,7 @@ import { join, extname, normalize, resolve } from 'node:path';
 import { openDb } from './db.mjs';
 import { hashPassword, verifyPassword, newToken, sha256, loadMasterKey, rateLimiter } from './security.mjs';
 import { aiRoutes, GeminiError } from './gemini.mjs';
+import { weatherRoutes, parseCoords, WeatherError } from './weather.mjs';
 
 const STORES = new Set(['items', 'outfits', 'calendar', 'wears', 'trips', 'challenges', 'profile']);
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']);
@@ -32,6 +33,8 @@ export function createApp({ dataDir, staticDir, secureCookies = process.env.NODE
   const imagesDir = join(dataDir, 'images');
   mkdirSync(imagesDir, { recursive: true });
   const ai = aiRoutes({ db, master });
+  const weather = weatherRoutes();
+  const weatherLimit = rateLimiter(120, 10 * 60 * 1000);
   const loginLimit = rateLimiter(10, 15 * 60 * 1000);
   const registerLimit = rateLimiter(5, 60 * 60 * 1000);
 
@@ -80,6 +83,15 @@ export function createApp({ dataDir, staticDir, secureCookies = process.env.NODE
     const ip = req.socket.remoteAddress ?? 'unknown';
 
     if (path === '/health') return json(res, 200, { ok: true });
+
+    // ---- weather & place proxies (no account needed; same-origin header required)
+    if ((path === '/weather/met' || path === '/weather/place') && method === 'GET') {
+      if (req.headers['x-fitmind'] !== '1') throw new HttpError(403, 'csrf', 'Missing request header');
+      if (!weatherLimit(ip)) throw new HttpError(429, 'rate', 'Too many weather requests');
+      const coords = parseCoords(url);
+      const body = path === '/weather/met' ? await weather.met(coords) : await weather.place(coords);
+      return json(res, 200, body, { 'Cache-Control': 'private, max-age=600' });
+    }
 
     if (path === '/auth/register' && method === 'POST') {
       if (!registerLimit(ip)) throw new HttpError(429, 'rate', 'Too many sign-ups, try later');
@@ -232,7 +244,7 @@ export function createApp({ dataDir, staticDir, secureCookies = process.env.NODE
       if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
       else serveStatic(req, res, url);
     } catch (e) {
-      if (e instanceof HttpError || e instanceof GeminiError) return json(res, e.status, { error: e.message, code: e.code });
+      if (e instanceof HttpError || e instanceof GeminiError || e instanceof WeatherError) return json(res, e.status, { error: e.message, code: e.code });
       console.error(e);
       json(res, 500, { error: 'Internal error', code: 'internal' });
     }
