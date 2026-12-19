@@ -8,23 +8,59 @@ import { join } from 'node:path';
 const calls = [];
 let metStatus = 200;
 const upstream = createServer((req, res) => {
-  calls.push({ url: req.url, ua: req.headers['user-agent'], ims: req.headers['if-modified-since'], headers: req.headers });
+  calls.push({
+    url: req.url,
+    ua: req.headers['user-agent'],
+    ims: req.headers['if-modified-since'],
+    headers: req.headers,
+  });
   if (req.url.startsWith('/met/compact')) {
-    if (metStatus !== 200) { res.writeHead(metStatus); return res.end(); }
-    res.writeHead(200, { 'Content-Type': 'application/json', Expires: new Date(Date.now() + 60000).toUTCString(), 'Last-Modified': 'Mon, 30 Nov 2026 10:00:00 GMT' });
-    return res.end(JSON.stringify({ type: 'Feature', properties: { meta: {}, timeseries: [
-      { time: '2026-11-30T10:00:00Z', data: { instant: { details: { air_temperature: 9.4, wind_speed: 3, relative_humidity: 80 } }, next_1_hours: { summary: { symbol_code: 'lightrain' }, details: { precipitation_amount: 0.4 } } } },
-    ] } }));
+    if (metStatus !== 200) {
+      res.writeHead(metStatus);
+      return res.end();
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      Expires: new Date(Date.now() + 60000).toUTCString(),
+      'Last-Modified': 'Mon, 30 Nov 2026 10:00:00 GMT',
+    });
+    return res.end(
+      JSON.stringify({
+        type: 'Feature',
+        properties: {
+          meta: {},
+          timeseries: [
+            {
+              time: '2026-11-30T10:00:00Z',
+              data: {
+                instant: { details: { air_temperature: 9.4, wind_speed: 3, relative_humidity: 80 } },
+                next_1_hours: {
+                  summary: { symbol_code: 'lightrain' },
+                  details: { precipitation_amount: 0.4 },
+                },
+              },
+            },
+          ],
+        },
+      }),
+    );
   }
   if (req.url.startsWith('/nom/reverse')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ name: 'x', address: { suburb: 'Shoreditch', city: 'London', country: 'United Kingdom', country_code: 'gb' } }));
+    return res.end(
+      JSON.stringify({
+        name: 'x',
+        address: { suburb: 'Shoreditch', city: 'London', country: 'United Kingdom', country_code: 'gb' },
+      }),
+    );
   }
-  res.writeHead(404); res.end();
+  res.writeHead(404);
+  res.end();
 });
 
 let base, app;
-const get = (path, headers = { 'X-FitMind': '1' }) => fetch(base + path, { headers }).then(async (r) => ({ status: r.status, json: await r.json() }));
+const get = (path, headers = { 'X-FitMind': '1' }) =>
+  fetch(base + path, { headers }).then(async (r) => ({ status: r.status, json: await r.json() }));
 
 before(async () => {
   await new Promise((r) => upstream.listen(0, r));
@@ -36,13 +72,20 @@ before(async () => {
   await new Promise((r) => app.server.listen(0, r));
   base = `http://localhost:${app.server.address().port}/api`;
 });
-after(() => { app.server.close(); upstream.close(); });
+after(() => {
+  app.server.close();
+  upstream.close();
+});
 
 test('MET proxy: rounds coordinates, identifies the app, caches until Expires', async () => {
   const r = await get('/weather/met?lat=51.507351&lon=-0.127758');
   assert.equal(r.status, 200);
   assert.equal(r.json.properties.timeseries[0].data.instant.details.air_temperature, 9.4);
-  assert.equal(r.json.properties.timeseries[0].data.instant.details.relative_humidity, undefined, 'only needed fields are passed on');
+  assert.equal(
+    r.json.properties.timeseries[0].data.instant.details.relative_humidity,
+    undefined,
+    'only needed fields are passed on',
+  );
   const metCall = calls.find((c) => c.url.startsWith('/met/'));
   assert.match(metCall.url, /lat=51\.51&lon=-0\.13$/, 'coordinates rounded to ~1 km');
   assert.match(metCall.ua, /^FITMIND\//);

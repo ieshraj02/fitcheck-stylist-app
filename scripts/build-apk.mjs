@@ -13,13 +13,21 @@ const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const win = process.platform === 'win32';
 const run = (cmd, args, cwd = root) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: win });
 
-if (!process.env.ANDROID_HOME && !process.env.ANDROID_SDK_ROOT && !existsSync(join(root, 'android', 'local.properties'))) {
-  console.error('\n  Set ANDROID_HOME to your Android SDK (install Android Studio, or the command-line tools).\n');
+if (
+  !process.env.ANDROID_HOME &&
+  !process.env.ANDROID_SDK_ROOT &&
+  !existsSync(join(root, 'android', 'local.properties'))
+) {
+  console.error(
+    '\n  Set ANDROID_HOME to your Android SDK (install Android Studio, or the command-line tools).\n',
+  );
   process.exit(1);
 }
 
-console.log('\n› Building the web app'); run('npm', ['run', 'build']);
-console.log('\n› Copying it into the Android project'); run('npx', ['cap', 'sync', 'android']);
+console.log('\n› Building the web app');
+run('npm', ['run', 'build']);
+console.log('\n› Copying it into the Android project');
+run('npx', ['cap', 'sync', 'android']);
 
 const ksDir = join(root, 'android', 'keystore');
 const props = join(root, 'android', 'keystore.properties');
@@ -28,11 +36,40 @@ if (!existsSync(props) && !process.env.FITMIND_KEYSTORE_FILE) {
   mkdirSync(ksDir, { recursive: true, mode: 0o700 });
   const pass = randomBytes(24).toString('base64url');
   const store = join(ksDir, 'fitmind-release.jks');
-  run('keytool', ['-genkeypair', '-v', '-keystore', store, '-alias', 'fitmind', '-keyalg', 'RSA', '-keysize', '3072', '-validity', '10000',
-    '-storepass', pass, '-keypass', pass, '-dname', 'CN=FITMIND, O=FITMIND self-built']);
-  writeFileSync(props, `storeFile=${store.replace(/\\/g, '/')}\nstorePassword=${pass}\nkeyAlias=fitmind\nkeyPassword=${pass}\n`, { mode: 0o600 });
-  try { chmodSync(props, 0o600); chmodSync(store, 0o600); } catch { /* windows */ }
-  console.log('  Saved to android/keystore/ and android/keystore.properties (both git-ignored). Back them up somewhere safe.');
+  run('keytool', [
+    '-genkeypair',
+    '-v',
+    '-keystore',
+    store,
+    '-alias',
+    'fitmind',
+    '-keyalg',
+    'RSA',
+    '-keysize',
+    '3072',
+    '-validity',
+    '10000',
+    '-storepass',
+    pass,
+    '-keypass',
+    pass,
+    '-dname',
+    'CN=FITMIND, O=FITMIND self-built',
+  ]);
+  writeFileSync(
+    props,
+    `storeFile=${store.replace(/\\/g, '/')}\nstorePassword=${pass}\nkeyAlias=fitmind\nkeyPassword=${pass}\n`,
+    { mode: 0o600 },
+  );
+  try {
+    chmodSync(props, 0o600);
+    chmodSync(store, 0o600);
+  } catch {
+    /* windows */
+  }
+  console.log(
+    '  Saved to android/keystore/ and android/keystore.properties (both git-ignored). Back them up somewhere safe.',
+  );
 }
 
 console.log('\n› Compiling the APK');

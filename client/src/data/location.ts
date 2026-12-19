@@ -155,6 +155,8 @@ export async function useDeviceLocation() {
 
 /** Platform-specific help for turning location on "always". */
 export function enableHelp(): { title: string; steps: string[] } {
+  if (isNative() && /iPhone|iPad|iPod/.test(navigator.userAgent))
+    return { title: 'In the FITMIND app', steps: ['Open Settings → Apps → FITMIND → Location', 'Choose “While Using the App”', 'Precise Location can stay off — approximate is enough'] };
   if (isNative()) return { title: 'In the FITMIND app', steps: ['Open your phone’s Settings → Apps → FITMIND', 'Tap Permissions → Location', 'Choose “Allow only while using the app” (approximate is fine)'] };
   const ua = navigator.userAgent;
   const standalone = matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone;

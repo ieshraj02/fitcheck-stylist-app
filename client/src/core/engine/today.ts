@@ -5,7 +5,7 @@
 // you've said so far ("too formal", "not this colour", "not this piece"…).
 
 import type { Direction, GeneratedOutfit, GenerateRequest, Slot, Steer } from '../types';
-import { coreKey, finalize, search, type GenContext } from './generate';
+import { coreKey, finalize, search, type GenContext, type ScoreCache } from './generate';
 
 export type Feedback =
   | { kind: 'another' }
@@ -33,8 +33,15 @@ export const newSession = (): TodaySession => ({ shown: [], steer: {}, asks: [] 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export const FEEDBACK_LABEL: Record<Feedback['kind'], string> = {
-  another: 'Another', 'too-formal': 'More relaxed', 'too-casual': 'Dressier', 'too-warm': 'Lighter layers',
-  'too-cold': 'Warmer', bolder: 'Bolder', safer: 'Safer', 'not-colour': 'No', 'not-piece': 'Without',
+  another: 'Another',
+  'too-formal': 'More relaxed',
+  'too-casual': 'Dressier',
+  'too-warm': 'Lighter layers',
+  'too-cold': 'Warmer',
+  bolder: 'Bolder',
+  safer: 'Safer',
+  'not-colour': 'No',
+  'not-piece': 'Without',
 };
 
 /** Fold a piece of feedback into the session's steering. */
@@ -42,22 +49,59 @@ export function applyFeedback(s: TodaySession, fb: Feedback, names?: Record<stri
   const st: Steer = { ...s.steer };
   let label: string | null = null;
   switch (fb.kind) {
-    case 'another': return s;
-    case 'too-formal': st.formalityShift = clamp((st.formalityShift ?? 0) - 0.6, -1.8, 1.8); label = 'More relaxed'; break;
-    case 'too-casual': st.formalityShift = clamp((st.formalityShift ?? 0) + 0.6, -1.8, 1.8); label = 'Dressier'; break;
-    case 'too-warm': st.warmthShift = clamp((st.warmthShift ?? 0) + 5, -15, 15); label = 'Lighter layers'; break;
-    case 'too-cold': st.warmthShift = clamp((st.warmthShift ?? 0) - 5, -15, 15); label = 'Warmer'; break;
-    case 'bolder': st.boldness = clamp((st.boldness ?? 0) + 0.5, -1, 1); label = 'Bolder'; break;
-    case 'safer': st.boldness = clamp((st.boldness ?? 0) - 0.5, -1, 1); label = 'Safer'; break;
-    case 'not-colour': st.avoidFamilies = [...new Set([...(st.avoidFamilies ?? []), fb.family])]; label = `No ${fb.family}`; break;
-    case 'not-piece': st.avoidIds = [...new Set([...(st.avoidIds ?? []), fb.id])]; label = `Without ${names?.[fb.id] ?? 'that piece'}`; break;
+    case 'another':
+      return s;
+    case 'too-formal':
+      st.formalityShift = clamp((st.formalityShift ?? 0) - 0.6, -1.8, 1.8);
+      label = 'More relaxed';
+      break;
+    case 'too-casual':
+      st.formalityShift = clamp((st.formalityShift ?? 0) + 0.6, -1.8, 1.8);
+      label = 'Dressier';
+      break;
+    case 'too-warm':
+      st.warmthShift = clamp((st.warmthShift ?? 0) + 5, -15, 15);
+      label = 'Lighter layers';
+      break;
+    case 'too-cold':
+      st.warmthShift = clamp((st.warmthShift ?? 0) - 5, -15, 15);
+      label = 'Warmer';
+      break;
+    case 'bolder':
+      st.boldness = clamp((st.boldness ?? 0) + 0.5, -1, 1);
+      label = 'Bolder';
+      break;
+    case 'safer':
+      st.boldness = clamp((st.boldness ?? 0) - 0.5, -1, 1);
+      label = 'Safer';
+      break;
+    case 'not-colour':
+      st.avoidFamilies = [...new Set([...(st.avoidFamilies ?? []), fb.family])];
+      label = `No ${fb.family}`;
+      break;
+    case 'not-piece':
+      st.avoidIds = [...new Set([...(st.avoidIds ?? []), fb.id])];
+      label = `Without ${names?.[fb.id] ?? 'that piece'}`;
+      break;
   }
   // Opposites cancel instead of stacking chips ("Dressier" then "More relaxed")
-  const opposite: Partial<Record<Feedback['kind'], Feedback['kind']>> = { 'too-formal': 'too-casual', 'too-casual': 'too-formal', 'too-warm': 'too-cold', 'too-cold': 'too-warm', bolder: 'safer', safer: 'bolder' };
+  const opposite: Partial<Record<Feedback['kind'], Feedback['kind']>> = {
+    'too-formal': 'too-casual',
+    'too-casual': 'too-formal',
+    'too-warm': 'too-cold',
+    'too-cold': 'too-warm',
+    bolder: 'safer',
+    safer: 'bolder',
+  };
   let asks = s.asks;
   const opp = opposite[fb.kind];
-  if (opp && asks.some((a) => a.fb.kind === opp)) asks = asks.filter((a, i) => !(a.fb.kind === opp && i === asks.findIndex((x) => x.fb.kind === opp)));
-  else if (label) asks = [...asks.filter((a) => a.label !== label || fb.kind === 'too-formal' || fb.kind === 'too-casual'), { label, fb }];
+  if (opp && asks.some((a) => a.fb.kind === opp))
+    asks = asks.filter((a, i) => !(a.fb.kind === opp && i === asks.findIndex((x) => x.fb.kind === opp)));
+  else if (label)
+    asks = [
+      ...asks.filter((a) => a.label !== label || fb.kind === 'too-formal' || fb.kind === 'too-casual'),
+      { label, fb },
+    ];
   return { ...s, steer: st, asks, exhausted: false, pending: fb };
 }
 
@@ -82,13 +126,16 @@ function directionFor(s: TodaySession): Direction {
 function rotation(s: TodaySession): Record<string, number> {
   const pen: Record<string, number> = {};
   const weights = [0.16, 0.09, 0.05];
-  s.shown.slice(-3).reverse().forEach((look, i) => {
-    for (const [slot, id] of Object.entries(look.items) as [Slot, string][]) {
-      if (!id) continue;
-      const k = slot === 'accessory' || slot === 'bag' ? 0.3 : slot === 'outerwear' ? 0.6 : 1;
-      pen[id] = (pen[id] ?? 0) + weights[i] * k;
-    }
-  });
+  s.shown
+    .slice(-3)
+    .reverse()
+    .forEach((look, i) => {
+      for (const [slot, id] of Object.entries(look.items) as [Slot, string][]) {
+        if (!id) continue;
+        const k = slot === 'accessory' || slot === 'bag' ? 0.3 : slot === 'outerwear' ? 0.6 : 1;
+        pen[id] = (pen[id] ?? 0) + weights[i] * k;
+      }
+    });
   return pen;
 }
 
@@ -96,10 +143,17 @@ function rotation(s: TodaySession): Record<string, number> {
  * The next look for this session, or null when every reasonable combination
  * for the current settings has been shown.
  */
-export function nextLook(req: GenerateRequest, ctx: GenContext, s: TodaySession): { look: GeneratedOutfit | null; session: TodaySession } {
+export function nextLook(
+  req: GenerateRequest,
+  ctx: GenContext,
+  s: TodaySession,
+): { look: GeneratedOutfit | null; session: TodaySession } {
   const seen = new Set(s.shown.map((l) => coreKey(l)));
   const first = directionFor(s);
-  const dirs: Direction[] = [first, ...(['safe', 'elevated', 'experimental'] as Direction[]).filter((d) => d !== first)];
+  const dirs: Direction[] = [
+    first,
+    ...(['safe', 'elevated', 'experimental'] as Direction[]).filter((d) => d !== first),
+  ];
   const beam = Math.min(200, 40 + s.shown.length * 6);
   // Strict first (no stylist warnings like "shorts at 12°C"), then progressively relaxed
   const attempts: { steer: Steer; min: number; allowWarnings: boolean }[] = [
@@ -107,11 +161,15 @@ export function nextLook(req: GenerateRequest, ctx: GenContext, s: TodaySession)
     { steer: { ...s.steer }, min: 62, allowWarnings: false },
     { steer: { ...s.steer }, min: 55, allowWarnings: true },
   ];
+  // Rotation penalties don't change an outfit's score, so every attempt can share scores
+  const scores: ScoreCache = new Map();
   for (const at of attempts) {
     for (const dir of dirs) {
       const r: GenerateRequest = { ...req, steer: at.steer, seed: (req.seed ?? 1) + s.shown.length * 31 };
-      for (const cand of search(r, ctx, dir, beam)) {
-        const k = coreKey({ items: Object.fromEntries(Object.entries(cand.p).map(([sl, f]) => [sl, f!.id])) });
+      for (const cand of search(r, ctx, dir, beam, scores)) {
+        const k = coreKey({
+          items: Object.fromEntries(Object.entries(cand.p).map(([sl, f]) => [sl, f!.id])),
+        });
         if (seen.has(k)) continue;
         const look = finalize(cand.p, dir, r, ctx);
         if (look.score.total < at.min && s.shown.length > 0) continue;

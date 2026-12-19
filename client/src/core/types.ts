@@ -51,16 +51,7 @@ export const AESTHETIC_LABEL: Record<Aesthetic, string> = {
 };
 
 export type Occasion =
-  | 'everyday'
-  | 'university'
-  | 'work'
-  | 'date'
-  | 'party'
-  | 'wedding'
-  | 'gym'
-  | 'casual'
-  | 'formal'
-  | 'holiday';
+  'everyday' | 'university' | 'work' | 'date' | 'party' | 'wedding' | 'gym' | 'casual' | 'formal' | 'holiday';
 
 export const OCCASION_LABEL: Record<Occasion, string> = {
   everyday: 'Everyday',
@@ -294,7 +285,16 @@ export interface ScoreBreakdown {
 }
 
 export interface Reason {
-  kind: 'color' | 'contrast' | 'proportion' | 'occasion' | 'weather' | 'texture' | 'footwear' | 'personal' | 'warning';
+  kind:
+    | 'color'
+    | 'contrast'
+    | 'proportion'
+    | 'occasion'
+    | 'weather'
+    | 'texture'
+    | 'footwear'
+    | 'personal'
+    | 'warning';
   text: string;
   /** Mild warnings are observations ("a little dressy"), not problems. */
   mild?: boolean;

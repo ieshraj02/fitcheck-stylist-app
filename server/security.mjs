@@ -1,5 +1,12 @@
 // Password hashing, session tokens and encryption of stored API keys.
-import { randomBytes, scrypt as _scrypt, timingSafeEqual, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
+import {
+  randomBytes,
+  scrypt as _scrypt,
+  timingSafeEqual,
+  createHash,
+  createCipheriv,
+  createDecipheriv,
+} from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -14,7 +21,8 @@ export async function hashPassword(password, salt = randomBytes(16).toString('he
 
 export async function verifyPassword(password, salt, expectedHex) {
   const { hash } = await hashPassword(password, salt);
-  const a = Buffer.from(hash, 'hex'), b = Buffer.from(expectedHex, 'hex');
+  const a = Buffer.from(hash, 'hex'),
+    b = Buffer.from(expectedHex, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -56,7 +64,10 @@ export function rateLimiter(max, windowMs) {
   return (key) => {
     const now = Date.now();
     const h = hits.get(key);
-    if (!h || now - h.start > windowMs) { hits.set(key, { start: now, n: 1 }); return true; }
+    if (!h || now - h.start > windowMs) {
+      hits.set(key, { start: now, n: 1 });
+      return true;
+    }
     h.n++;
     return h.n <= max;
   };

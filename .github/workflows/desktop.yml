@@ -1,0 +1,49 @@
+# Builds the Windows program (FITMIND.exe) on real Windows, starts it, and
+# checks it works before uploading the folder. Push a tag like v1.0.0 to also
+# attach FITMIND-Windows.zip to a GitHub Release.
+name: Desktop app
+on:
+  push:
+    branches: [fitmind-app]
+    paths: ['desktop/**', 'server/**', 'scripts/build-desktop.mjs', 'client/**', '.github/workflows/desktop.yml']
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run desktop:build
+      - name: Smoke test — start FITMIND.exe and talk to it
+        shell: pwsh
+        run: |
+          $dir = "dist-desktop/FITMIND-Windows"
+          $env:FITMIND_NO_WINDOW = "1"
+          $p = Start-Process -FilePath "$dir/FITMIND.exe" -WorkingDirectory $env:RUNNER_TEMP -PassThru `
+               -RedirectStandardOutput "$env:RUNNER_TEMP/out.txt" -RedirectStandardError "$env:RUNNER_TEMP/err.txt"
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+            Start-Sleep 2
+            try { $ok = (Invoke-RestMethod http://127.0.0.1:8787/api/health).ok } catch {}
+          }
+          Get-Content "$env:RUNNER_TEMP/out.txt", "$env:RUNNER_TEMP/err.txt" -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "FITMIND.exe did not answer" }
+          $page = Invoke-WebRequest http://127.0.0.1:8787/ -UseBasicParsing
+          if ($page.Content -notmatch "FITMIND") { throw "App page missing" }
+          if (-not (Test-Path "$dir/data/fitmind.db")) { throw "Data folder not created next to FITMIND.exe" }
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep 1
+          Remove-Item -Recurse -Force "$dir/data"
+          Write-Host "FITMIND.exe works"
+      - run: Compress-Archive -Path dist-desktop/FITMIND-Windows -DestinationPath FITMIND-Windows.zip
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with: { name: FITMIND-Windows, path: FITMIND-Windows.zip }
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with: { files: FITMIND-Windows.zip }

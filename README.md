@@ -4,17 +4,15 @@ A local-first wardrobe and outfit-recommendation app. You photograph your clothe
 
 ## Run it on your PC — and use it on your phone
 
-1. Install **Node.js 22 or newer** from https://nodejs.org.
-2. Start FITMIND:
-   - **Windows:** double-click **`Start FITMIND.bat`**. If the firewall asks, allow **Private networks** so your phone can connect.
-   - **macOS:** double-click **`Start FITMIND.command`** (or run `./start-fitmind.sh`).
-   - **Linux / any terminal:** `npm start`
-
-   The first run installs and builds automatically (about a minute).
-3. On the PC, open **http://localhost:8787**.
+1. Start FITMIND:
+   - **Windows (easiest):** open the **FITMIND-Windows** folder and double-click **`FITMIND.exe`**. Nothing needs to be installed. FITMIND opens in its own window, and a small console window shows the QR code for your phone. The first time, Windows may say *"Windows protected your PC"*; choose **More info → Run anyway**. If the firewall asks, allow **Private networks**.
+   - **From the source code** (any OS, needs **Node.js 22+** from https://nodejs.org): double-click **`Start FITMIND.bat`** (Windows) or **`Start FITMIND.command`** (macOS), or run `npm start`. The first run installs and builds automatically (about a minute).
+2. Everything you save stays in the **`data/`** folder next to the program. To back up or move FITMIND, close it and copy the whole folder.
+3. On the PC, FITMIND opens by itself (or open **http://localhost:8787**).
 4. On your phone, connect to the **same Wi-Fi** and scan the **QR code** shown in the terminal, or in the app under **Settings → Use on your phone**. The code works once, for 10 minutes; press Enter in the terminal for a new one.
 5. The phone then offers two options:
    - **Install the Android app** (recommended): the PC serves `FITMIND.apk` directly. Open the app, tap **Connect to your PC**, and scan the same QR code.
+   - **iPhone:** install the iOS app (see [The iPhone app](#the-iphone-app)), or use it in Safari.
    - **Use it in the browser:** the first time, the phone warns that the connection "isn't private". That warning is about your PC's own certificate, so continue.
 
 Your PC is now the server: your wardrobe, photos and API key live on the PC and on your phone, and nowhere else. The phone works offline too, and syncs whenever it's on the same Wi-Fi as the PC.
@@ -24,9 +22,9 @@ Your PC is now the server: your wardrobe, photos and API key live on the PC and 
 | | |
 |---|---|
 | **Encrypted on Wi-Fi** | Phones reach the PC only over HTTPS (port 8443). The PC's own browser uses `http://localhost:8787`, which is bound to the loopback interface and isn't reachable from the network. |
-| **Your PC, and only your PC** | The PC makes its own certificate. The QR code carries a fingerprint of the certificate's public key, and the Android app trusts exactly that key and nothing else (native pinning in `android/app/src/main/java/.../PinnedWebViewClient.java`). The key is kept when the PC's Wi-Fi address changes, so phones stay trusted. |
+| **Your PC, and only your PC** | The PC makes its own certificate. The QR code carries a fingerprint of the certificate's public key, and the Android and iOS apps trust exactly that key and nothing else (native pinning in `PinnedWebViewClient.java` and `PinnedBridgeViewController.swift`). The key is kept when the PC's Wi-Fi address changes, so phones stay trusted. |
 | **No passwords on the network** | Pairing uses a one-time, 10-minute code from the QR. The phone receives a device token, which the PC stores only as a hash. Attempts are rate-limited. Devices are listed in **Settings → Use on your phone**, and *Disconnect* revokes one instantly. Phones unseen for a year are removed automatically. |
-| **Nobody else on the Wi-Fi gets in** | In PC mode, accounts can't be created or guessed from the network. Requests for unknown host names are refused, which blocks DNS-rebinding attacks. Cross-origin access is allowed only for the Android app's own origin. |
+| **Nobody else on the Wi-Fi gets in** | In PC mode, accounts can't be created or guessed from the network. Requests for unknown host names are refused, which blocks DNS-rebinding attacks. Cross-origin access is allowed only for the phone apps' own origins. |
 | **Secrets stay secret** | Your Gemini API key is encrypted on the PC (AES-256-GCM) and never sent to a phone or browser. Data files are created with owner-only permissions. |
 | **Phone app hardening** | Release-signed and not debuggable. Android backups and device-to-device transfer are disabled, so the wardrobe and token never leave the phone that way. Cleartext HTTP is blocked, and WebView debugging is off. |
 | **Free internet use, minimal sharing** | Weather calls send coordinates rounded to about 1 km. Gemini, if you enable it, receives only what each request needs, after you consent. No analytics, no ads, no trackers. |
@@ -50,12 +48,45 @@ The first build creates your signing key in `android/keystore/`. It is git-ignor
 
 To install the APK, the phone must allow "Install unknown apps" for the browser or file manager it was opened from. Android asks the first time.
 
+### The desktop program (FITMIND.exe)
+
+```
+npm run desktop:build        # → dist-desktop/FITMIND-Windows/ (and FITMIND-Linux/ when built on Linux)
+```
+
+`FITMIND.exe` is the official, checksum-verified Node.js runtime for Windows with FITMIND built in (Node's *single executable application* feature), plus the FITMIND icon. Its window is Edge or Chrome in app mode, which Windows already has, so there is no Electron and it uses little memory. The folder is portable: `FITMIND.exe`, `app/` (the app), `FITMIND.apk` (offered to phones) and `data/` (your things, created on first run). `.github/workflows/desktop.yml` builds it on real Windows, starts it and checks that it answers. Push a tag such as `v1.0.0` to attach `FITMIND-Windows.zip` to a release. The program isn't code-signed: a signing certificate costs money, and without one Windows shows its "protected your PC" notice the first time.
+
+### The iPhone app
+
+The iOS project is in `ios/` (Capacitor, the same app as Android). It has the same PC certificate pinning and asks only for camera, photos, approximate location and local-network access. Apple builds need a Mac, so `.github/workflows/ios.yml` builds the app on GitHub's Macs and produces `FITMIND-unsigned.ipa`. To put it on an iPhone:
+
+- **Just for you, free:** sign the `.ipa` with your Apple ID using a sideloading tool (for example Sideloadly or AltStore). Free signing must be renewed every 7 days.
+- **Permanently, TestFlight or the App Store:** open `ios/App/App.xcodeproj` in Xcode on a Mac with an Apple Developer account ($99/year), choose your team under *Signing & Capabilities*, and run or archive.
+
+After changing the app, run `npm run ios:sync` to copy it into the iOS project.
+
+### Built to stay fast
+
+Measured with 180 items on a phone-speed CPU (6× slowdown), before → after this version:
+
+| | Before | After |
+|---|---|---|
+| App start (screen frozen) | 7.3 s | 1.0 s |
+| First outfit in *What should I wear today?* | 2.7 s | 0.45 s |
+| *Show me another* (tap → new look) | 0.5–0.8 s | 0.03 s |
+| Opening the wardrobe (frozen) | 2.1 s | 0.12 s |
+
+How: wardrobe-wide statistics run in a background worker; the next look is prepared while you look at the current one; colour maths is cached; outfit search skips writing explanations for candidates it throws away; screens load only when opened; and lists re-render only what changed. The rules are in [docs/CODE_GUIDE.md](docs/CODE_GUIDE.md).
+
 ### Developer commands
 
 ```
 npm start                    # build if needed, run the PC server (QR in the terminal)
 npm run dev                  # Vite on :5173 + API with hot reload
 npm test                     # engine unit tests + server integration tests
+npm run format               # tidy the code (Prettier); format:check verifies it
+npm run desktop:build        # Windows program (and Linux, when built on Linux)
+npm run ios:sync             # copy the app into the iOS project
 FITMIND_MODE=cloud npm run serve   # single HTTP listener with email accounts, for hosting behind HTTPS
 ```
 
@@ -108,6 +139,8 @@ Requires Node ≥ 22.5. The server uses the built-in `node:sqlite` driver, so th
 
 ## Architecture
 
+New to the code? Start with **[docs/CODE_GUIDE.md](docs/CODE_GUIDE.md)**: a map of the folders, how data flows, the performance rules, and where to change what.
+
 ```
 client/src/
   core/            Pure TypeScript, no DOM, unit-tested — the local "AI"
@@ -128,8 +161,9 @@ client/src/
   features/        Screens        ui/  Shared components
 server/            node:http + node:sqlite — pairing & device tokens, sync, images, Gemini proxy,
                    weather/place proxy, LAN HTTPS + QR (local.mjs), clean-up (maintenance.mjs), static PWA
-android/           Capacitor Android app: certificate pinning, hardened manifest, icons
-scripts/           start.mjs (one-command start), build-apk.mjs, android-assets.cjs
+android/, ios/     Capacitor phone apps: certificate pinning, hardened settings, icons
+desktop/           launcher.mjs — FITMIND.exe: finds its folder, starts the server, opens the window
+scripts/           start.mjs (one-command start), build-apk.mjs, build-desktop.mjs, app-assets.cjs
 e2e/               Playwright journeys (sync/Gemini/offline, realistic photos, today, weather) + mock Gemini/weather endpoints
 ```
 

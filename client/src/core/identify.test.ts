@@ -5,11 +5,20 @@ import type { ClothingItem } from './types';
 
 describe('type what it is', () => {
   it.each([
-    ['black wool overcoat from COS', { subtype: 'overcoat', category: 'outerwear', material: 'wool', brand: 'COS', fam: 'black' }],
+    [
+      'black wool overcoat from COS',
+      { subtype: 'overcoat', category: 'outerwear', material: 'wool', brand: 'COS', fam: 'black' },
+    ],
     ['my navy merino crewneck', { subtype: 'knit', category: 'top', material: 'wool', fam: 'navy' }],
-    ['Levi’s 501 light wash jeans', { subtype: 'jeans', category: 'bottom', material: 'denim', brand: "Levi's" }],
+    [
+      'Levi’s 501 light wash jeans',
+      { subtype: 'jeans', category: 'bottom', material: 'denim', brand: "Levi's" },
+    ],
     ['white leather sneakers', { subtype: 'sneakers', category: 'shoes', material: 'leather', fam: 'white' }],
-    ['brown suede chelsea boots', { subtype: 'chelsea-boots', category: 'shoes', material: 'suede', fam: 'brown' }],
+    [
+      'brown suede chelsea boots',
+      { subtype: 'chelsea-boots', category: 'shoes', material: 'suede', fam: 'brown' },
+    ],
     ['oxford shoes', { subtype: 'derbies', category: 'shoes' }],
     ['blue oxford shirt', { subtype: 'oxford-shirt', category: 'top' }],
     ['oversized grey hoodie', { subtype: 'hoodie', fit: 'oversized', fam: 'grey' }],
@@ -17,12 +26,16 @@ describe('type what it is', () => {
     ['red tartan scarf', { subtype: 'scarf', category: 'accessory', pattern: 'checked' }],
     ['gold watch', { subtype: 'watch', material: 'metal' }],
     ['linen shirt', { subtype: 'linen-shirt', material: 'linen' }],
-    ['floral midi dress by Zara', { subtype: 'dress', category: 'onepiece', pattern: 'printed', brand: 'Zara' }],
+    [
+      'floral midi dress by Zara',
+      { subtype: 'dress', category: 'onepiece', pattern: 'printed', brand: 'Zara' },
+    ],
     ['wide leg trousers', { subtype: 'trousers', fit: 'relaxed' }],
   ])('%s', (text, exp) => {
     const d = parseDescription(text);
     const { fam, ...rest } = exp as Record<string, string>;
-    for (const [k, v] of Object.entries(rest)) expect((d as unknown as Record<string, unknown>)[k], k).toBe(v);
+    for (const [k, v] of Object.entries(rest))
+      expect((d as unknown as Record<string, unknown>)[k], k).toBe(v);
     if (fam) expect(colorFamily(d.colors![0].hex)).toBe(fam);
     expect(d.understood.length).toBeGreaterThan(0);
   });
@@ -37,7 +50,14 @@ describe('type what it is', () => {
   });
 
   it('applies only what was said', () => {
-    const base = { name: 'x', category: 'top', subtype: 'tshirt', colors: [{ hex: '#123456', share: 1 }], material: 'cotton', styles: [] } as unknown as ClothingItem;
+    const base = {
+      name: 'x',
+      category: 'top',
+      subtype: 'tshirt',
+      colors: [{ hex: '#123456', share: 1 }],
+      material: 'cotton',
+      styles: [],
+    } as unknown as ClothingItem;
     const out = applyDescription(base, parseDescription('cashmere'));
     expect(out.material).toBe('cashmere');
     expect(out.colors[0].hex).toBe('#123456');
@@ -51,13 +71,32 @@ describe('type what it is', () => {
 });
 
 describe('learns from your labelled items', () => {
-  const mk = (id: string, subtype: string, category: string, features: number[]) => ({ id, subtype, category, features, name: id, source: 'local' }) as unknown as ClothingItem;
+  const mk = (id: string, subtype: string, category: string, features: number[]) =>
+    ({ id, subtype, category, features, name: id, source: 'local' }) as unknown as ClothingItem;
   const tee = [0.36, 0.7, 0.95, 0.5, 0.5, 0, 0.45, 0.2, 0.1];
   const trousers = [0.18, 0.75, 0.6, 0.55, 0.62, 1, 0, 0.15, 0.1];
-  const items = [mk('t1', 'tshirt', 'top', tee), mk('t2', 'tshirt', 'top', tee.map((v) => v + 0.02)), mk('p1', 'chinos', 'bottom', trousers), mk('p2', 'chinos', 'bottom', trousers.map((v) => v - 0.01))];
+  const items = [
+    mk('t1', 'tshirt', 'top', tee),
+    mk(
+      't2',
+      'tshirt',
+      'top',
+      tee.map((v) => v + 0.02),
+    ),
+    mk('p1', 'chinos', 'bottom', trousers),
+    mk(
+      'p2',
+      'chinos',
+      'bottom',
+      trousers.map((v) => v - 0.01),
+    ),
+  ];
 
   it('recognises a new photo like ones you labelled', () => {
-    const g = learnedGuess(tee.map((v) => v + 0.01), items)!;
+    const g = learnedGuess(
+      tee.map((v) => v + 0.01),
+      items,
+    )!;
     expect(g.subtype).toBe('tshirt');
     expect(g.confidence).toBeGreaterThan(0.5);
     expect(learnedGuess(trousers, items)!.subtype).toBe('chinos');

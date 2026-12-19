@@ -1,11 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { colorFamily, colorName, harmony, isNeutral, palettesFor, parseColorWord, temperature, toLch, lchToHex, hexToRgb } from './color';
+import {
+  colorFamily,
+  colorName,
+  harmony,
+  isNeutral,
+  palettesFor,
+  parseColorWord,
+  temperature,
+  toLch,
+  lchToHex,
+  hexToRgb,
+} from './color';
 import { dominantColors, segment, shapeFeatures } from './vision';
 import { guessCategory, recognize } from './recognize';
 import { sampleWardrobe } from './sample';
 import { buildWardrobe, generateDirections, generateMany, swapPiece, piecesOf } from './engine/generate';
 import { evaluate } from './engine/evaluate';
-import { buildCapsule, gapAnalysis, indexOutfits, outfitDNA, planPacking, versatilityScore, usage, essentials } from './engine/insights';
+import {
+  buildCapsule,
+  gapAnalysis,
+  indexOutfits,
+  outfitDNA,
+  planPacking,
+  versatilityScore,
+  usage,
+  essentials,
+} from './engine/insights';
 import { analyseColor, colorAdvice, emptyProfile, learn, seedWeights, challengesFor } from './personal';
 import { ask, findItems, photoFeedback } from './guide';
 import type { ClothingItem, GenerateRequest } from './types';
@@ -13,13 +33,34 @@ import type { ClothingItem, GenerateRequest } from './types';
 // ---------- synthetic image helpers ----------
 function canvas(w: number, h: number, bg: [number, number, number]) {
   const data = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < w * h; i++) { data[i * 4] = bg[0]; data[i * 4 + 1] = bg[1]; data[i * 4 + 2] = bg[2]; data[i * 4 + 3] = 255; }
+  for (let i = 0; i < w * h; i++) {
+    data[i * 4] = bg[0];
+    data[i * 4 + 1] = bg[1];
+    data[i * 4 + 2] = bg[2];
+    data[i * 4 + 3] = 255;
+  }
   return { data, width: w, height: h };
 }
-function fillRect(p: ReturnType<typeof canvas>, x0: number, y0: number, x1: number, y1: number, c: [number, number, number]) {
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * p.width + x) * 4; p.data[o] = c[0]; p.data[o + 1] = c[1]; p.data[o + 2] = c[2]; }
+function fillRect(
+  p: ReturnType<typeof canvas>,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  c: [number, number, number],
+) {
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const o = (y * p.width + x) * 4;
+      p.data[o] = c[0];
+      p.data[o + 1] = c[1];
+      p.data[o + 2] = c[2];
+    }
 }
-const rgb = (hex: string): [number, number, number] => { const { r, g, b } = hexToRgb(hex); return [r, g, b]; };
+const rgb = (hex: string): [number, number, number] => {
+  const { r, g, b } = hexToRgb(hex);
+  return [r, g, b];
+};
 
 describe('colour science', () => {
   it('round-trips through OKLCh', () => {
@@ -28,10 +69,20 @@ describe('colour science', () => {
     }
   });
   it('treats fashion neutrals as neutrals', () => {
-    for (const hex of ['#111111', '#FAFAFA', '#1F2A44', '#C19A6B', '#6B6B3A', '#8E8E8E', '#27344F', '#6F4E37']) {
+    for (const hex of [
+      '#111111',
+      '#FAFAFA',
+      '#1F2A44',
+      '#C19A6B',
+      '#6B6B3A',
+      '#8E8E8E',
+      '#27344F',
+      '#6F4E37',
+    ]) {
       expect(isNeutral(hex), `${hex} ${colorName(hex)} ${JSON.stringify(toLch(hex))}`).toBe(true);
     }
-    for (const hex of ['#B3242C', '#E57A2E', '#2A52BE', '#C2297A', '#2E8B57']) expect(isNeutral(hex), hex).toBe(false);
+    for (const hex of ['#B3242C', '#E57A2E', '#2A52BE', '#C2297A', '#2E8B57'])
+      expect(isNeutral(hex), hex).toBe(false);
   });
   it('names colours sensibly', () => {
     expect(colorName('#1E2945')).toMatch(/Navy|Midnight/);
@@ -100,7 +151,8 @@ describe('vision & recognition', () => {
   });
   it('detects stripes as a pattern', () => {
     const img = canvas(120, 120, [250, 250, 250]);
-    for (let y = 20; y < 100; y++) fillRect(img, 20, y, 100, y + 1, Math.floor(y / 5) % 2 ? rgb('#1F2A44') : rgb('#F4F1EA'));
+    for (let y = 20; y < 100; y++)
+      fillRect(img, 20, y, 100, y + 1, Math.floor(y / 5) % 2 ? rgb('#1F2A44') : rgb('#F4F1EA'));
     const r = recognize(img);
     expect(['striped', 'printed']).toContain(r.pattern);
   });
@@ -108,8 +160,19 @@ describe('vision & recognition', () => {
 
 const sample = sampleWardrobe(Date.parse('2026-11-30'));
 const W = buildWardrobe(sample.items, sample.wears, Date.parse('2026-11-30'));
-const profile = { ...emptyProfile(), aesthetics: ['smart-casual', 'minimalist'] as const, aestheticWeights: seedWeights(['smart-casual', 'minimalist']) } as ReturnType<typeof emptyProfile>;
-const req = (over: Partial<GenerateRequest> = {}): GenerateRequest => ({ occasion: 'everyday', moods: [], season: 'autumn', weather: { tempC: 12, precipitation: 0, condition: 'cloudy', source: 'manual' }, seed: 1, ...over });
+const profile = {
+  ...emptyProfile(),
+  aesthetics: ['smart-casual', 'minimalist'] as const,
+  aestheticWeights: seedWeights(['smart-casual', 'minimalist']),
+} as ReturnType<typeof emptyProfile>;
+const req = (over: Partial<GenerateRequest> = {}): GenerateRequest => ({
+  occasion: 'everyday',
+  moods: [],
+  season: 'autumn',
+  weather: { tempC: 12, precipitation: 0, condition: 'cloudy', source: 'manual' },
+  seed: 1,
+  ...over,
+});
 
 describe('outfit engine', () => {
   it('generates three distinct directions from owned items only', () => {
@@ -136,12 +199,24 @@ describe('outfit engine', () => {
     expect(W.byId.get(work.items.shoes!)!.sub.key).not.toBe('running-shoes');
   });
   it('respects the weather: no shorts when cold, coat when freezing', () => {
-    const cold = generateDirections(req({ weather: { tempC: 1, precipitation: 0, condition: 'clear', source: 'manual' }, season: 'winter' }), { wardrobe: W });
+    const cold = generateDirections(
+      req({
+        weather: { tempC: 1, precipitation: 0, condition: 'clear', source: 'manual' },
+        season: 'winter',
+      }),
+      { wardrobe: W },
+    );
     for (const l of cold) {
       expect(l.items.bottom).not.toBe('sample-shorts-navy');
       expect(l.items.outerwear).toBeTruthy();
     }
-    const hot = generateDirections(req({ weather: { tempC: 29, precipitation: 0, condition: 'clear', source: 'manual' }, season: 'summer' }), { wardrobe: W })[0];
+    const hot = generateDirections(
+      req({
+        weather: { tempC: 29, precipitation: 0, condition: 'clear', source: 'manual' },
+        season: 'summer',
+      }),
+      { wardrobe: W },
+    )[0];
     expect(hot.items.outerwear).not.toBe('sample-coat-camel');
   });
   it('anchors an item for One Item, Five Looks', () => {
@@ -158,8 +233,33 @@ describe('outfit engine', () => {
     expect(swapped.items.bottom).toBe(look.items.bottom);
   });
   it('penalises clashing patterns and sporty-with-tailored', () => {
-    const a = evaluate(piecesOf({ items: { top: 'sample-oxford-white', bottom: 'sample-trousers-charcoal', shoes: 'sample-loafer-brown' } }, W), { occasion: 'work', moods: [], season: 'autumn' });
-    const b = evaluate(piecesOf({ items: { top: 'sample-gym-top', bottom: 'sample-trousers-charcoal', shoes: 'sample-runner-grey', outerwear: 'sample-blazer-navy' } }, W), { occasion: 'work', moods: [], season: 'autumn' });
+    const a = evaluate(
+      piecesOf(
+        {
+          items: {
+            top: 'sample-oxford-white',
+            bottom: 'sample-trousers-charcoal',
+            shoes: 'sample-loafer-brown',
+          },
+        },
+        W,
+      ),
+      { occasion: 'work', moods: [], season: 'autumn' },
+    );
+    const b = evaluate(
+      piecesOf(
+        {
+          items: {
+            top: 'sample-gym-top',
+            bottom: 'sample-trousers-charcoal',
+            shoes: 'sample-runner-grey',
+            outerwear: 'sample-blazer-navy',
+          },
+        },
+        W,
+      ),
+      { occasion: 'work', moods: [], season: 'autumn' },
+    );
     expect(a.score.total).toBeGreaterThan(b.score.total + 10);
   });
 });
@@ -197,7 +297,13 @@ describe('wardrobe intelligence', () => {
     expect(essentials(W).length).toBeGreaterThan(5);
   });
   it('plans packing for a trip', () => {
-    const plan = planPacking(sample.items, sample.wears, ['2026-12-01', '2026-12-02', '2026-12-03'], ['casual', 'date'], 'mild');
+    const plan = planPacking(
+      sample.items,
+      sample.wears,
+      ['2026-12-01', '2026-12-02', '2026-12-03'],
+      ['casual', 'date'],
+      'mild',
+    );
     expect(plan.days.length).toBe(3);
     expect(plan.itemIds.length).toBeLessThanOrEqual(14);
   });
@@ -205,12 +311,28 @@ describe('wardrobe intelligence', () => {
 
 describe('personal & guide', () => {
   it('derives a colour season', () => {
-    const cp = analyseColor({ veins: 'green', metal: 'gold', sun: 'tans', hair: 'brown', eyes: 'hazel', contrast: 'medium', white: 'ivory' });
+    const cp = analyseColor({
+      veins: 'green',
+      metal: 'gold',
+      sun: 'tans',
+      hair: 'brown',
+      eyes: 'hazel',
+      contrast: 'medium',
+      white: 'ivory',
+    });
     expect(cp.undertone).toBe('warm');
     expect(['autumn', 'spring']).toContain(cp.season);
     const adv = colorAdvice(cp);
     expect(adv.best.length).toBeGreaterThan(4);
-    const cool = analyseColor({ veins: 'blue', metal: 'silver', sun: 'burns', hair: 'black', eyes: 'dark', contrast: 'high', white: 'pure' });
+    const cool = analyseColor({
+      veins: 'blue',
+      metal: 'silver',
+      sun: 'burns',
+      hair: 'black',
+      eyes: 'dark',
+      contrast: 'high',
+      white: 'pure',
+    });
     expect(cool.season).toBe('winter');
   });
   it('learns from feedback', () => {
@@ -221,7 +343,9 @@ describe('personal & guide', () => {
   });
   it('answers wardrobe questions locally', () => {
     const ctx = { items: sample.items, wears: sample.wears, profile };
-    expect(findItems('does my white oxford shirt match my stone chinos?', sample.items).map((i) => i.id)).toEqual(['sample-oxford-white', 'sample-chinos-stone']);
+    expect(
+      findItems('does my white oxford shirt match my stone chinos?', sample.items).map((i) => i.id),
+    ).toEqual(['sample-oxford-white', 'sample-chinos-stone']);
     const a = ask('Does my white oxford shirt match my stone chinos?', ctx);
     expect(a.understood).toBe(true);
     expect(a.text).toMatch(/^Yes/);
@@ -234,14 +358,20 @@ describe('personal & guide', () => {
     expect(d.items![0]).not.toBe('sample-runner-grey');
     expect(ask('What am I missing in my wardrobe?', ctx).text).toMatch(/new outfits/);
     expect(ask('How can I make this outfit look more expensive?', ctx).understood).toBe(true);
-    expect(photoFeedback([{ hex: '#1F2A44', share: 0.5 }, { hex: '#C19A6B', share: 0.4 }])).toMatch(/cohesive/);
+    expect(
+      photoFeedback([
+        { hex: '#1F2A44', share: 0.5 },
+        { hex: '#C19A6B', share: 0.4 },
+      ]),
+    ).toMatch(/cohesive/);
   });
 });
 
 it('sample wardrobe is well-formed', () => {
   const ids = new Set<string>();
   for (const i of sample.items as ClothingItem[]) {
-    expect(ids.has(i.id)).toBe(false); ids.add(i.id);
+    expect(ids.has(i.id)).toBe(false);
+    ids.add(i.id);
     expect(sample.svgs[i.id]).toMatch(/^<svg/);
     // Every tag must have unique attribute names, or browsers reject the SVG.
     for (const tag of sample.svgs[i.id].match(/<[a-zA-Z][^>]*>/g)!) {

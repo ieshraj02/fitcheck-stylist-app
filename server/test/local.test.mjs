@@ -12,30 +12,39 @@ import { runMaintenance } from '../maintenance.mjs';
 const LAN = '192.168.1.50';
 let app, base, dataDir, port;
 // node:http (not fetch) so we can set Host exactly as a phone on the Wi-Fi would
-const req = (path, { method = 'GET', body, host, origin, token, header = true } = {}) => new Promise((resolve, reject) => {
-  const headers = {};
-  if (header) headers['X-FitMind'] = '1';
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  headers.Host = host ?? `localhost:${port}`;
-  if (origin) headers.Origin = origin;
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const r = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
-    let data = '';
-    res.on('data', (c) => (data += c));
-    res.on('end', () => {
-      const ct = res.headers['content-type'] ?? '';
-      resolve({ status: res.statusCode, headers: { get: (k) => res.headers[k.toLowerCase()] ?? null }, json: ct.includes('json') ? JSON.parse(data) : data });
+const req = (path, { method = 'GET', body, host, origin, token, header = true } = {}) =>
+  new Promise((resolve, reject) => {
+    const headers = {};
+    if (header) headers['X-FitMind'] = '1';
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    headers.Host = host ?? `localhost:${port}`;
+    if (origin) headers.Origin = origin;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const r = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        const ct = res.headers['content-type'] ?? '';
+        resolve({
+          status: res.statusCode,
+          headers: { get: (k) => res.headers[k.toLowerCase()] ?? null },
+          json: ct.includes('json') ? JSON.parse(data) : data,
+        });
+      });
     });
+    r.on('error', reject);
+    if (body !== undefined) r.write(JSON.stringify(body));
+    r.end();
   });
-  r.on('error', reject);
-  if (body !== undefined) r.write(JSON.stringify(body));
-  r.end();
-});
 const PHONE = `${LAN}:8443`; // a request arriving over Wi-Fi (not the PC's own browser)
 
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'fm-local-'));
-  app = createApp({ dataDir, staticDir: null, local: { lanIps: () => [LAN], httpsPort: 8443, spkiPin: 'PIN123' } });
+  app = createApp({
+    dataDir,
+    staticDir: null,
+    local: { lanIps: () => [LAN], httpsPort: 8443, spkiPin: 'PIN123' },
+  });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   port = app.server.address().port;
   base = `http://localhost:${port}`;
@@ -58,10 +67,23 @@ test('DNS-rebinding protection: unknown Host names are refused', async () => {
 });
 
 test('nobody on the Wi-Fi can create accounts or try passwords', async () => {
-  const r = await req('/api/auth/register', { method: 'POST', body: { email: 'x@y.z', password: 'longenough' }, host: PHONE });
+  const r = await req('/api/auth/register', {
+    method: 'POST',
+    body: { email: 'x@y.z', password: 'longenough' },
+    host: PHONE,
+  });
   assert.equal(r.status, 403);
   assert.equal(r.json.code, 'pair-instead');
-  assert.equal((await req('/api/auth/login', { method: 'POST', body: { email: 'x@y.z', password: 'whatever1' }, host: PHONE })).status, 403);
+  assert.equal(
+    (
+      await req('/api/auth/login', {
+        method: 'POST',
+        body: { email: 'x@y.z', password: 'whatever1' },
+        host: PHONE,
+      })
+    ).status,
+    403,
+  );
 });
 
 test('QR pairing: one-time code → device token; revocable', async () => {
@@ -70,17 +92,27 @@ test('QR pairing: one-time code → device token; revocable', async () => {
   const pc = await req('/api/local/pair-code', { method: 'POST', body: {} });
   assert.equal(pc.status, 201);
   assert.match(pc.json.code, /^[A-Z2-7]{8}$/);
-  assert.match(pc.json.urls[0], new RegExp(`^https://${LAN.replace(/\./g, '\\.')}:8443/#/pair\\?code=${pc.json.code}&pin=PIN123$`));
+  assert.match(
+    pc.json.urls[0],
+    new RegExp(`^https://${LAN.replace(/\./g, '\\.')}:8443/#/pair\\?code=${pc.json.code}&pin=PIN123$`),
+  );
   assert.match(pc.json.qr, /^<svg/);
 
   const bad = await req('/api/pair', { method: 'POST', body: { code: 'AAAAAAAA' }, host: PHONE });
   assert.equal(bad.status, 401);
-  const ok = await req('/api/pair', { method: 'POST', body: { code: pc.json.code.toLowerCase(), deviceName: 'Pixel <script>' }, host: PHONE });
+  const ok = await req('/api/pair', {
+    method: 'POST',
+    body: { code: pc.json.code.toLowerCase(), deviceName: 'Pixel <script>' },
+    host: PHONE,
+  });
   assert.equal(ok.status, 201);
   const token = ok.json.token;
   assert.ok(token.length >= 40);
   // Code is single-use
-  assert.equal((await req('/api/pair', { method: 'POST', body: { code: pc.json.code }, host: PHONE })).status, 401);
+  assert.equal(
+    (await req('/api/pair', { method: 'POST', body: { code: pc.json.code }, host: PHONE })).status,
+    401,
+  );
   // Token stored only as a hash
   const stored = app.db.prepare('SELECT token_hash, name FROM devices').get();
   assert.notEqual(stored.token_hash, token);
@@ -88,14 +120,20 @@ test('QR pairing: one-time code → device token; revocable', async () => {
   assert.equal(stored.name, 'Pixel script');
 
   // The phone now shares the PC's wardrobe
-  await req('/api/sync/push', { method: 'POST', body: { changes: [{ store: 'items', rec: { id: 'pc-item', updatedAt: 1, name: 'From PC' } }] } });
+  await req('/api/sync/push', {
+    method: 'POST',
+    body: { changes: [{ store: 'items', rec: { id: 'pc-item', updatedAt: 1, name: 'From PC' } }] },
+  });
   const pulled = await req('/api/sync/pull?since=0', { host: PHONE, token });
   assert.equal(pulled.status, 200);
   assert.equal(pulled.json.changes[0].rec.name, 'From PC');
   assert.equal((await req('/api/auth/me', { host: PHONE, token })).json.kind, 'device');
 
   // A phone can't manage devices or mint codes
-  assert.equal((await req('/api/local/pair-code', { method: 'POST', body: {}, host: PHONE, token })).status, 403);
+  assert.equal(
+    (await req('/api/local/pair-code', { method: 'POST', body: {}, host: PHONE, token })).status,
+    403,
+  );
   // Revoke from the PC → token stops working immediately, no fallback
   const list = await req('/api/local/devices');
   assert.equal(list.json.devices.length, 1);
@@ -116,7 +154,8 @@ test('CORS only for the Android app origin', async () => {
 
 test('pairing attempts are rate-limited', async () => {
   let last;
-  for (let i = 0; i < 12; i++) last = await req('/api/pair', { method: 'POST', body: { code: 'ZZZZZZZZ' }, host: PHONE });
+  for (let i = 0; i < 12; i++)
+    last = await req('/api/pair', { method: 'POST', body: { code: 'ZZZZZZZZ' }, host: PHONE });
   assert.equal(last.status, 429);
 });
 
@@ -138,18 +177,42 @@ test('TLS: certificate covers the Wi-Fi address; key (and pin) survive address c
 
 test('maintenance deletes only what is useless', async () => {
   const uid = app.ownerId;
-  const now = Date.now(), old = now - 40 * 86400000;
+  const now = Date.now(),
+    old = now - 40 * 86400000;
   const imgDir = join(dataDir, 'images', uid);
   mkdirSync(imgDir, { recursive: true });
-  const keep = 'a'.repeat(64), orphan = 'b'.repeat(64), fresh = 'c'.repeat(64), stray = 'd'.repeat(64);
+  const keep = 'a'.repeat(64),
+    orphan = 'b'.repeat(64),
+    fresh = 'c'.repeat(64),
+    stray = 'd'.repeat(64);
   for (const h of [keep, orphan, fresh, stray]) writeFileSync(join(imgDir, h), 'x'.repeat(100));
   utimesSync(join(imgDir, stray), new Date(old), new Date(old));
-  const ins = app.db.prepare('INSERT INTO images (user_id, hash, mime, size, created_at) VALUES (?, ?, ?, ?, ?)');
-  ins.run(uid, keep, 'image/webp', 100, old); ins.run(uid, orphan, 'image/webp', 100, old); ins.run(uid, fresh, 'image/webp', 100, now);
-  app.db.prepare("INSERT INTO records (user_id, store, id, data, updated_at, device_id, seq) VALUES (?, 'items', 'i1', ?, ?, NULL, 1000)").run(uid, JSON.stringify({ id: 'i1', imageId: keep, updatedAt: now }), now);
-  app.db.prepare("INSERT INTO records (user_id, store, id, data, updated_at, device_id, seq) VALUES (?, 'items', 'gone', ?, ?, NULL, 1001)").run(uid, JSON.stringify({ id: 'gone', deleted: true, updatedAt: now - 100 * 86400000 }), now - 100 * 86400000);
-  app.db.prepare('INSERT INTO ai_cache (user_id, key, response, created_at) VALUES (?, ?, ?, ?)').run(uid, 'old', '{}', old);
-  app.db.prepare('INSERT INTO ai_cache (user_id, key, response, created_at) VALUES (?, ?, ?, ?)').run(uid, 'new', '{}', now);
+  const ins = app.db.prepare(
+    'INSERT INTO images (user_id, hash, mime, size, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  ins.run(uid, keep, 'image/webp', 100, old);
+  ins.run(uid, orphan, 'image/webp', 100, old);
+  ins.run(uid, fresh, 'image/webp', 100, now);
+  app.db
+    .prepare(
+      "INSERT INTO records (user_id, store, id, data, updated_at, device_id, seq) VALUES (?, 'items', 'i1', ?, ?, NULL, 1000)",
+    )
+    .run(uid, JSON.stringify({ id: 'i1', imageId: keep, updatedAt: now }), now);
+  app.db
+    .prepare(
+      "INSERT INTO records (user_id, store, id, data, updated_at, device_id, seq) VALUES (?, 'items', 'gone', ?, ?, NULL, 1001)",
+    )
+    .run(
+      uid,
+      JSON.stringify({ id: 'gone', deleted: true, updatedAt: now - 100 * 86400000 }),
+      now - 100 * 86400000,
+    );
+  app.db
+    .prepare('INSERT INTO ai_cache (user_id, key, response, created_at) VALUES (?, ?, ?, ?)')
+    .run(uid, 'old', '{}', old);
+  app.db
+    .prepare('INSERT INTO ai_cache (user_id, key, response, created_at) VALUES (?, ?, ?, ?)')
+    .run(uid, 'new', '{}', now);
   const s = runMaintenance({ db: app.db, dataDir, now });
   assert.equal(s.images, 1);
   assert.equal(existsSync(join(imgDir, keep)), true, 'referenced photo kept');
@@ -158,5 +221,9 @@ test('maintenance deletes only what is useless', async () => {
   assert.equal(existsSync(join(imgDir, stray)), false, 'stray file removed');
   assert.equal(s.aiCache, 1);
   assert.equal(s.tombstones, 1);
-  assert.equal(app.db.prepare("SELECT COUNT(*) n FROM records WHERE id = 'i1'").get().n, 1, 'live data untouched');
+  assert.equal(
+    app.db.prepare("SELECT COUNT(*) n FROM records WHERE id = 'i1'").get().n,
+    1,
+    'live data untouched',
+  );
 });

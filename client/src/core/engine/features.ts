@@ -41,7 +41,10 @@ export function featurize(item: ClothingItem, wears = 0, daysSinceWorn = 999): F
     secondary,
     lch: toLch(primary),
     neutral: neutrality(primary),
-    formality: Math.max(1, Math.min(5, sub.formality + m.formality + (item.pattern === 'printed' ? -0.4 : 0))),
+    formality: Math.max(
+      1,
+      Math.min(5, sub.formality + m.formality + (item.pattern === 'printed' ? -0.4 : 0)),
+    ),
     warmth: Math.max(0, sub.warmth + m.warmth),
     refined: m.refined,
     pattern: item.pattern,
@@ -81,22 +84,43 @@ export const OCCASIONS: Record<Occasion, OccasionSpec> = {
 /** How each desired impression bends the stylist's choices. */
 export interface MoodBias {
   formalityShift: number;
-  contrast: number;      // + wants more value contrast, - softer
-  darkness: number;      // + darker palette
-  structure: number;     // + structured pieces
-  boldness: number;      // + tolerance for unexpected colour
+  contrast: number; // + wants more value contrast, - softer
+  darkness: number; // + darker palette
+  structure: number; // + structured pieces
+  boldness: number; // + tolerance for unexpected colour
   fitPref?: Fit[];
 }
 
 export const MOODS: Record<Mood, MoodBias> = {
-  attractive: { formalityShift: 0.2, contrast: 0.3, darkness: 0.1, structure: 0.2, boldness: 0.1, fitPref: ['slim', 'regular'] },
+  attractive: {
+    formalityShift: 0.2,
+    contrast: 0.3,
+    darkness: 0.1,
+    structure: 0.2,
+    boldness: 0.1,
+    fitPref: ['slim', 'regular'],
+  },
   sophisticated: { formalityShift: 0.5, contrast: -0.1, darkness: 0.2, structure: 0.3, boldness: -0.2 },
   masculine: { formalityShift: 0, contrast: 0.2, darkness: 0.2, structure: 0.6, boldness: -0.1 },
   approachable: { formalityShift: -0.3, contrast: -0.3, darkness: -0.4, structure: -0.3, boldness: 0 },
   professional: { formalityShift: 0.6, contrast: 0.1, darkness: 0.2, structure: 0.5, boldness: -0.4 },
   mysterious: { formalityShift: 0.1, contrast: -0.2, darkness: 0.8, structure: 0.2, boldness: -0.1 },
-  relaxed: { formalityShift: -0.5, contrast: -0.1, darkness: 0, structure: -0.5, boldness: 0, fitPref: ['regular', 'relaxed', 'oversized'] },
-  'fashion-forward': { formalityShift: 0, contrast: 0.2, darkness: 0, structure: 0, boldness: 0.6, fitPref: ['oversized', 'relaxed'] },
+  relaxed: {
+    formalityShift: -0.5,
+    contrast: -0.1,
+    darkness: 0,
+    structure: -0.5,
+    boldness: 0,
+    fitPref: ['regular', 'relaxed', 'oversized'],
+  },
+  'fashion-forward': {
+    formalityShift: 0,
+    contrast: 0.2,
+    darkness: 0,
+    structure: 0,
+    boldness: 0.6,
+    fitPref: ['oversized', 'relaxed'],
+  },
 };
 
 export function combineMoods(moods: Mood[]): MoodBias {

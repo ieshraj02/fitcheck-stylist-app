@@ -8,7 +8,11 @@ import * as idb from '../data/idb';
 import { getState, setState } from '../data/store';
 import { blobToBase64, decode, sha256 } from '../data/images';
 
-export interface AIUsage { requests: number; inputTokens: number; outputTokens: number }
+export interface AIUsage {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+}
 export interface AIStatus {
   configured: boolean;
   enabled: boolean;
@@ -22,7 +26,16 @@ export interface AIStatus {
 }
 
 export type Unavailable =
-  | 'local-only' | 'disabled' | 'not-configured' | 'signed-out' | 'offline' | 'wifi-only' | 'limit' | 'declined' | 'quota' | 'error';
+  | 'local-only'
+  | 'disabled'
+  | 'not-configured'
+  | 'signed-out'
+  | 'offline'
+  | 'wifi-only'
+  | 'limit'
+  | 'declined'
+  | 'quota'
+  | 'error';
 
 export const UNAVAILABLE_TEXT: Record<Unavailable, string> = {
   'local-only': 'Local-only mode is on.',
@@ -37,13 +50,20 @@ export const UNAVAILABLE_TEXT: Record<Unavailable, string> = {
   error: 'Gemini is unavailable right now.',
 };
 
-export type AIResult<T> = { ok: true; data: T; cached: boolean } | { ok: false; reason: Unavailable; message: string };
+export type AIResult<T> =
+  { ok: true; data: T; cached: boolean } | { ok: false; reason: Unavailable; message: string };
 
 let status: AIStatus | null = null;
-export function aiStatus() { return status; }
+export function aiStatus() {
+  return status;
+}
 
 export async function refreshStatus(): Promise<AIStatus | null> {
-  if (!getState().account.email) { status = null; setState({}); return null; }
+  if (!getState().account.email) {
+    status = null;
+    setState({});
+    return null;
+  }
   try {
     status = await api<AIStatus>('/ai/status', { timeout: 6000 });
   } catch {
@@ -55,10 +75,16 @@ export async function refreshStatus(): Promise<AIStatus | null> {
 
 // ----- consent ------------------------------------------------------------
 
-export interface ConsentRequest { title: string; detail: string; sendsImage: boolean }
+export interface ConsentRequest {
+  title: string;
+  detail: string;
+  sendsImage: boolean;
+}
 type ConsentFn = (r: ConsentRequest) => Promise<boolean>;
 let consentFn: ConsentFn = async () => false;
-export function registerConsentHandler(fn: ConsentFn) { consentFn = fn; }
+export function registerConsentHandler(fn: ConsentFn) {
+  consentFn = fn;
+}
 
 function connectionIsCellular(): boolean {
   const c = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean } }).connection;
@@ -85,7 +111,9 @@ export type Task = 'recognize' | 'outfit-feedback' | 'chat' | 'explain' | 'style
 /** Rasterise (SVG → JPEG) and shrink an image so we send as little as possible. */
 async function prepareImage(blob: Blob): Promise<{ data: string; mime: string; hash: string }> {
   const { canvas } = await decode(blob, 768);
-  const jpeg: Blob = await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), 'image/jpeg', 0.85));
+  const jpeg: Blob = await new Promise((res, rej) =>
+    canvas.toBlob((b) => (b ? res(b) : rej(new Error('encode'))), 'image/jpeg', 0.85),
+  );
   const buf = await jpeg.arrayBuffer();
   return { data: await blobToBase64(jpeg), mime: 'image/jpeg', hash: await sha256(buf) };
 }
@@ -96,12 +124,18 @@ async function prepareImage(blob: Blob): Promise<{ data: string; mime: string; h
  * - Asks for consent when the user wants to be asked, and ALWAYS before sending an image.
  * - Caches results by (task, input, image hash) so the same request is never paid for twice.
  */
-export async function runAI<T>(task: Task, input: Record<string, unknown>, opts: { image?: Blob; consent: Omit<ConsentRequest, 'sendsImage'> }): Promise<AIResult<T>> {
+export async function runAI<T>(
+  task: Task,
+  input: Record<string, unknown>,
+  opts: { image?: Blob; consent: Omit<ConsentRequest, 'sendsImage'> },
+): Promise<AIResult<T>> {
   const g = gate();
   if (g) return { ok: false, reason: g, message: UNAVAILABLE_TEXT[g] };
 
   const img = opts.image ? await prepareImage(opts.image) : undefined;
-  const cacheKey = await sha256(new TextEncoder().encode(JSON.stringify({ task, input, img: img?.hash, model: status?.model })));
+  const cacheKey = await sha256(
+    new TextEncoder().encode(JSON.stringify({ task, input, img: img?.hash, model: status?.model })),
+  );
   const cached = await idb.get<{ data: T; at: number }>('aiCache', cacheKey);
   if (cached) return { ok: true, data: cached.data, cached: true };
 
@@ -121,19 +155,52 @@ export async function runAI<T>(task: Task, input: Record<string, unknown>, opts:
   } catch (e) {
     const err = e as ApiError;
     void refreshStatus();
-    const reason: Unavailable = err.code === 'offline' ? 'offline' : err.code === 'quota' ? 'quota' : err.code === 'limit' ? 'limit' : err.code === 'not-configured' ? 'not-configured' : 'error';
-    return { ok: false, reason, message: reason === 'error' ? `${UNAVAILABLE_TEXT.error} ${err.message}` : UNAVAILABLE_TEXT[reason] };
+    const reason: Unavailable =
+      err.code === 'offline'
+        ? 'offline'
+        : err.code === 'quota'
+          ? 'quota'
+          : err.code === 'limit'
+            ? 'limit'
+            : err.code === 'not-configured'
+              ? 'not-configured'
+              : 'error';
+    return {
+      ok: false,
+      reason,
+      message: reason === 'error' ? `${UNAVAILABLE_TEXT.error} ${err.message}` : UNAVAILABLE_TEXT[reason],
+    };
   }
 }
 
 // ----- settings calls -------------------------------------------------------
 
-export const saveKey = (key: string) => api<AIStatus>('/ai/key', { method: 'PUT', body: { key } }).then((s) => { status = s; setState({}); return s; });
-export const removeKey = () => api<AIStatus>('/ai/key', { method: 'DELETE' }).then((s) => { status = s; setState({}); return s; });
-export const testConnection = () => api<{ ok: boolean; message: string; models?: string[] }>('/ai/test', { method: 'POST', body: {}, timeout: 20000 });
-export const listModels = () => api<{ models: { id: string; label: string }[] }>('/ai/models', { timeout: 15000 });
+export const saveKey = (key: string) =>
+  api<AIStatus>('/ai/key', { method: 'PUT', body: { key } }).then((s) => {
+    status = s;
+    setState({});
+    return s;
+  });
+export const removeKey = () =>
+  api<AIStatus>('/ai/key', { method: 'DELETE' }).then((s) => {
+    status = s;
+    setState({});
+    return s;
+  });
+export const testConnection = () =>
+  api<{ ok: boolean; message: string; models?: string[] }>('/ai/test', {
+    method: 'POST',
+    body: {},
+    timeout: 20000,
+  });
+export const listModels = () =>
+  api<{ models: { id: string; label: string }[] }>('/ai/models', { timeout: 15000 });
 export const updateAISettings = (patch: Partial<Pick<AIStatus, 'enabled' | 'model' | 'dailyLimit'>>) =>
-  api<AIStatus>('/ai/settings', { method: 'PUT', body: patch }).then((s) => { status = s; setState({}); return s; });
+  api<AIStatus>('/ai/settings', { method: 'PUT', body: patch }).then((s) => {
+    status = s;
+    setState({});
+    return s;
+  });
 export async function clearAICache() {
   const ks = await idb.keys('aiCache');
   for (const k of ks) await idb.del('aiCache', k);

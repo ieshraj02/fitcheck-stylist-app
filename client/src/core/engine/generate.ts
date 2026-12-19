@@ -1,10 +1,20 @@
 // Outfit generator: beam search over the user's *actual* wardrobe. It never
 // invents pieces — every slot is filled from owned items or left empty.
 
-import type { ClothingItem, Direction, GeneratedOutfit, GenerateRequest, Outfit, Season, Slot, StyleProfile, WearEvent } from '../types';
+import type {
+  ClothingItem,
+  Direction,
+  GeneratedOutfit,
+  GenerateRequest,
+  Outfit,
+  Season,
+  Slot,
+  StyleProfile,
+  WearEvent,
+} from '../types';
 import { combineMoods, featurize, seasonFromDate, weatherFromSeason, type Feat } from './features';
 import { colorFamily } from '../color';
-import { evaluate, objective, type EvalContext, type Pieces } from './evaluate';
+import { evaluate, objective, type EvalContext, type Evaluation, type Pieces } from './evaluate';
 
 export interface Wardrobe {
   feats: Feat[];
@@ -27,15 +37,26 @@ export function buildWardrobe(items: ClothingItem[], wears: WearEvent[] = [], no
   }
   const feats = items
     .filter((i) => !i.deleted)
-    .map((i) => featurize(i, counts.get(i.id) ?? 0, last.has(i.id) ? Math.floor((now - last.get(i.id)!) / 86400000) : 999));
+    .map((i) =>
+      featurize(
+        i,
+        counts.get(i.id) ?? 0,
+        last.has(i.id) ? Math.floor((now - last.get(i.id)!) / 86400000) : 999,
+      ),
+    );
   const bySlot = Object.fromEntries(SLOTS.map((s) => [s, [] as Feat[]])) as unknown as Record<Slot, Feat[]>;
   for (const f of feats) bySlot[f.slot].push(f);
   return { feats, bySlot, byId: new Map(feats.map((f) => [f.id, f])) };
 }
 
 function rng(seed: number) {
-  let s = (seed >>> 0) || 1;
-  return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
+  let s = seed >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return ((s >>> 0) % 100000) / 100000;
+  };
 }
 
 export function outfitKey(o: Outfit): string {
@@ -49,7 +70,10 @@ export function coreKey(o: Outfit): string {
 
 export function piecesOf(o: Outfit, w: Wardrobe): Pieces {
   const p: Pieces = {};
-  for (const s of SLOTS) { const id = o.items[s]; if (id && w.byId.has(id)) p[s] = w.byId.get(id); }
+  for (const s of SLOTS) {
+    const id = o.items[s];
+    if (id && w.byId.has(id)) p[s] = w.byId.get(id);
+  }
   return p;
 }
 
@@ -74,7 +98,11 @@ function evalCtx(req: GenerateRequest, ctx: GenContext): EvalContext {
   let weather = req.weather ?? weatherFromSeason(season);
   if (ws) {
     const base = weather;
-    weather = { ...base, tempC: base.tempC + ws, feelsLikeC: base.feelsLikeC !== undefined ? base.feelsLikeC + ws : undefined };
+    weather = {
+      ...base,
+      tempC: base.tempC + ws,
+      feelsLikeC: base.feelsLikeC !== undefined ? base.feelsLikeC + ws : undefined,
+    };
   }
   return {
     occasion: req.occasion,
@@ -101,13 +129,29 @@ export function canGenerate(w: Wardrobe): { ok: boolean; missing: string[] } {
   return { ok: !!hasBase && w.bySlot.shoes.length > 0, missing };
 }
 
-interface Cand { p: Pieces; v: number }
+interface Cand {
+  p: Pieces;
+  v: number;
+}
 
 /**
  * Generate candidates for one direction using beam search:
  * base (top+bottom | onepiece) → shoes → outerwear → accessory → bag.
  */
-export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, beam = 36): Cand[] {
+/**
+ * Scores shared between the searches of one request. Safe, Elevated and
+ * Experimental (and each "show me another" attempt) score the same
+ * combinations; only how they rank them differs.
+ */
+export type ScoreCache = Map<string, Evaluation>;
+
+export function search(
+  req: GenerateRequest,
+  ctx: GenContext,
+  dir: Direction,
+  beam = 36,
+  scores: ScoreCache = new Map(),
+): Cand[] {
   const w = ctx.wardrobe;
   const ec = evalCtx(req, ctx);
   const rand = rng((req.seed ?? 1) * 7919 + dir.length * 104729);
@@ -136,12 +180,20 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   };
 
   const score = (p: Pieces) => {
-    const e = evaluate(p, ec);
+    const key = outfitKey(toOutfit(p));
+    let e = scores.get(key);
+    if (!e) {
+      e = evaluate(p, ec, { explain: false });
+      scores.set(key, e);
+    }
     let v = objective(e, dir, moodBold + (req.steer?.boldness ?? 0) * 0.5) + (rand() - 0.5) * jitter;
     for (const f of Object.values(p)) if (f && penalize[f.id]) v -= penalize[f.id];
     if (req.rediscover) {
       const fs = Object.values(p) as Feat[];
-      v += fs.reduce((s, f) => s + Math.min(1, f.daysSinceWorn / 60) * 0.05 - Math.min(10, f.wears) * 0.004, 0);
+      v += fs.reduce(
+        (s, f) => s + Math.min(1, f.daysSinceWorn / 60) * 0.05 - Math.min(10, f.wears) * 0.004,
+        0,
+      );
     }
     if (ctx.recentKeys?.has(outfitKey(toOutfit(p)))) v -= 0.15;
     return v;
@@ -154,7 +206,8 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   const anchorOnepiece = anchorBySlot.has('onepiece');
   const anchorTopOrBottom = anchorBySlot.has('top') || anchorBySlot.has('bottom');
   if (!anchorOnepiece) {
-    for (const t of pool('top')) for (const b of pool('bottom')) cands.push({ p: { top: t, bottom: b }, v: 0 });
+    for (const t of pool('top'))
+      for (const b of pool('bottom')) cands.push({ p: { top: t, bottom: b }, v: 0 });
   }
   if (!anchorTopOrBottom) for (const o of pool('onepiece')) cands.push({ p: { onepiece: o }, v: 0 });
   cands.forEach((c) => (c.v = score(c.p)));
@@ -164,7 +217,11 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   const shoes = pool('shoes');
   if (shoes.length) {
     const next: Cand[] = [];
-    for (const c of cands) for (const s of shoes) { const p = { ...c.p, shoes: s }; next.push({ p, v: score(p) }); }
+    for (const c of cands)
+      for (const s of shoes) {
+        const p = { ...c.p, shoes: s };
+        next.push({ p, v: score(p) });
+      }
     cands = keep(next);
   }
 
@@ -172,12 +229,16 @@ export function search(req: GenerateRequest, ctx: GenContext, dir: Direction, be
   const bagOccasions = new Set(['work', 'university', 'holiday', 'everyday', 'casual']);
   for (const slot of ['outerwear', 'accessory', 'bag'] as Slot[]) {
     let opts = pool(slot);
-    if (slot === 'bag' && !bagOccasions.has(req.occasion)) opts = opts.filter((f) => f.formality >= 4 || anchorBySlot.has('bag'));
+    if (slot === 'bag' && !bagOccasions.has(req.occasion))
+      opts = opts.filter((f) => f.formality >= 4 || anchorBySlot.has('bag'));
     if (!opts.length) continue;
     const next: Cand[] = [];
     for (const c of cands) {
       if (!anchorBySlot.has(slot)) next.push(c);
-      for (const o of opts) { const p = { ...c.p, [slot]: o }; next.push({ p, v: score(p) + (slot !== 'outerwear' && dir === 'elevated' ? 0.01 : 0) }); }
+      for (const o of opts) {
+        const p = { ...c.p, [slot]: o };
+        next.push({ p, v: score(p) + (slot !== 'outerwear' && dir === 'elevated' ? 0.01 : 0) });
+      }
     }
     cands = keep(next, slot === 'outerwear' ? beam : Math.ceil(beam / 2));
   }
@@ -194,9 +255,16 @@ export function finalize(p: Pieces, dir: Direction, req: GenerateRequest, ctx: G
 }
 
 const overlap = (a: Pieces, b: Pieces) => {
-  const ids = (p: Pieces) => new Set(Object.values(p).filter(Boolean).map((f) => f!.id));
-  const A = ids(a), B = ids(b);
-  let n = 0; A.forEach((x) => B.has(x) && n++);
+  const ids = (p: Pieces) =>
+    new Set(
+      Object.values(p)
+        .filter(Boolean)
+        .map((f) => f!.id),
+    );
+  const A = ids(a),
+    B = ids(b);
+  let n = 0;
+  A.forEach((x) => B.has(x) && n++);
   return n / Math.max(1, Math.min(A.size, B.size));
 };
 
@@ -205,12 +273,14 @@ export function generateDirections(req: GenerateRequest, ctx: GenContext): Gener
   if (!canGenerate(ctx.wardrobe).ok) return [];
   const chosen: Pieces[] = [];
   const out: GeneratedOutfit[] = [];
+  const scores: ScoreCache = new Map();
   for (const dir of ['safe', 'elevated', 'experimental'] as Direction[]) {
-    const cands = search(req, ctx, dir);
+    const cands = search(req, ctx, dir, 36, scores);
     // Prefer a look that differs meaningfully from the ones already chosen
-    const pick = cands.find((c) => chosen.every((p) => overlap(p, c.p) < 0.6))
-      ?? cands.find((c) => chosen.every((p) => overlap(p, c.p) < 0.85))
-      ?? cands[0];
+    const pick =
+      cands.find((c) => chosen.every((p) => overlap(p, c.p) < 0.6)) ??
+      cands.find((c) => chosen.every((p) => overlap(p, c.p) < 0.85)) ??
+      cands[0];
     if (!pick) continue;
     chosen.push(pick.p);
     out.push(finalize(pick.p, dir, req, ctx));
@@ -219,9 +289,15 @@ export function generateDirections(req: GenerateRequest, ctx: GenContext): Gener
 }
 
 /** N distinct looks (One Item Five Looks, Closet Remix, capsule previews). */
-export function generateMany(req: GenerateRequest, ctx: GenContext, n: number, dirs: Direction[] = ['safe', 'elevated', 'experimental']): GeneratedOutfit[] {
+export function generateMany(
+  req: GenerateRequest,
+  ctx: GenContext,
+  n: number,
+  dirs: Direction[] = ['safe', 'elevated', 'experimental'],
+): GeneratedOutfit[] {
   const all: { c: Cand; dir: Direction }[] = [];
-  for (const d of dirs) for (const c of search(req, ctx, d, 48)) all.push({ c, dir: d });
+  const scores: ScoreCache = new Map();
+  for (const d of dirs) for (const c of search(req, ctx, d, 48, scores)) all.push({ c, dir: d });
   all.sort((a, b) => b.c.v - a.c.v);
   const picked: { c: Cand; dir: Direction }[] = [];
   for (const thresh of [0.5, 0.67, 0.8, 1.01]) {
@@ -239,7 +315,13 @@ export function generateMany(req: GenerateRequest, ctx: GenContext, n: number, d
  * Replace a single piece while keeping the rest of the look. `seen` lets the
  * UI cycle through alternatives instead of bouncing between two.
  */
-export function swapPiece(outfit: Outfit, slot: Slot, req: GenerateRequest, ctx: GenContext, seen: string[] = []): GeneratedOutfit | null {
+export function swapPiece(
+  outfit: Outfit,
+  slot: Slot,
+  req: GenerateRequest,
+  ctx: GenContext,
+  seen: string[] = [],
+): GeneratedOutfit | null {
   const w = ctx.wardrobe;
   const base = piecesOf(outfit, w);
   const dir = outfit.direction ?? 'safe';
@@ -250,11 +332,12 @@ export function swapPiece(outfit: Outfit, slot: Slot, req: GenerateRequest, ctx:
   const optional = slot === 'outerwear' || slot === 'accessory' || slot === 'bag';
   const cands: Cand[] = opts.map((f) => {
     const p = { ...base, [slot]: f };
-    return { p, v: objective(evaluate(p, ec), dir) };
+    return { p, v: objective(evaluate(p, ec, { explain: false }), dir) };
   });
   if (optional && current) {
-    const p = { ...base }; delete p[slot];
-    cands.push({ p, v: objective(evaluate(p, ec), dir) - 0.01 });
+    const p = { ...base };
+    delete p[slot];
+    cands.push({ p, v: objective(evaluate(p, ec, { explain: false }), dir) - 0.01 });
   }
   if (!cands.length) return null;
   cands.sort((a, b) => b.v - a.v);
@@ -267,4 +350,6 @@ export function scoreOutfit(outfit: Outfit, req: GenerateRequest, ctx: GenContex
   return evaluate(p, evalCtx(req, ctx));
 }
 
-export function seasonOrNow(s?: Season) { return s ?? seasonFromDate(); }
+export function seasonOrNow(s?: Season) {
+  return s ?? seasonFromDate();
+}

@@ -8,3 +8,4 @@ dist-android/
 android/keystore.properties
 android/*.jks
 android/keystore/
+dist-desktop/

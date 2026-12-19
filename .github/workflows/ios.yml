@@ -1,0 +1,37 @@
+# Builds the iOS app on a Mac (GitHub provides one), so you don't need your own.
+# Result: FITMIND-unsigned.ipa. iPhones only run signed apps, so either
+#   • sign it for your own iPhone with a free Apple ID using a sideloading tool
+#     (e.g. Sideloadly or AltStore; free signing lasts 7 days), or
+#   • open ios/App/App.xcodeproj in Xcode with an Apple Developer account
+#     ($99/year) to install permanently, use TestFlight, or publish to the App Store.
+name: iOS app
+on:
+  push:
+    branches: [fitmind-app]
+    paths: ['ios/**', 'client/**', 'capacitor.config.json', '.github/workflows/ios.yml']
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run ios:sync
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/FITMIND.app
+          zip -qr FITMIND-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: FITMIND-ios, path: FITMIND-unsigned.ipa }
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with: { files: FITMIND-unsigned.ipa }
